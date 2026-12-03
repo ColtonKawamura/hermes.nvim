@@ -12,10 +12,12 @@ end
 vim.g.mapleader = " "
 require("hermes").setup()
 
-check("defaults: toggle is <leader>cm", vim.fn.maparg(" cm", "n") ~= "")
-check("defaults: toggle also works in visual and insert", vim.fn.maparg(" cm", "v") ~= "" and vim.fn.maparg(" cm", "i") ~= "")
+check("defaults: toggle is <leader>cc", vim.fn.maparg(" cc", "n") ~= "")
+check("defaults: toggle also works in visual and insert", vim.fn.maparg(" cc", "v") ~= "" and vim.fn.maparg(" cc", "i") ~= "")
 check("defaults: send_selection is <leader>cA in visual", vim.fn.maparg(" cA", "v") ~= "")
 check("defaults: cancel is <leader>cC in normal", vim.fn.maparg(" cC", "n") ~= "")
+check("defaults: model is <leader>cm", vim.fn.maparg(" cm", "n") ~= "")
+check("defaults: the old model key <leader>cM is free", vim.fn.maparg(" cM", "n") == "")
 check("defaults: :Hermes exists", vim.fn.exists(":Hermes") == 2)
 check("defaults: :HermesSource exists", vim.fn.exists(":HermesSource") == 2)
 check("defaults: :HermesLog exists", vim.fn.exists(":HermesLog") == 2)

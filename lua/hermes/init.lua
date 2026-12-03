@@ -10,9 +10,10 @@
 --   require("hermes").setup({
 --     command = { "hermes", "acp" },   -- argv of the ACP agent (or a string)
 --     keys = {                         -- false leaves a key unbound
---       toggle = "<leader>cm",
+--       toggle = "<leader>cc",
 --       send_selection = "<leader>cA",
 --       cancel = "<leader>cC",
+--       model = "<leader>cm",
 --     },
 --     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
 --     markers = nil,                   -- project markers; nil keeps the defaults
@@ -23,10 +24,10 @@ local M = {}
 local DEFAULTS = {
   command = { "hermes", "acp" },
   keys = {
-    toggle = "<leader>cm",
+    toggle = "<leader>cc",
     send_selection = "<leader>cA",
     cancel = "<leader>cC",
-    model = "<leader>cM",
+    model = "<leader>cm",
   },
   commands = true,
 }

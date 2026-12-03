@@ -45,7 +45,7 @@ must vary goes through `setup({ command, keys, commands, markers })`.
 
 | Keys | Owner |
 |---|---|
-| `<leader>cm` `cA` `cC` | the pane's defaults; `setup()` lets the user change or unset them |
+| `<leader>cc` `cm` `cA` `cC` | the pane's defaults; `setup()` lets the user change or unset them |
 
 The plugin must never take a mapping the user did not configure.
 

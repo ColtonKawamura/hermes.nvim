@@ -22,7 +22,7 @@ binaries. Math is laid out in Lua; code highlighting comes from Neovim's own
 - Transcript on top, a 6-line input box pinned at the bottom.
 - The cursor moves between input, transcript and the code window without
   leaving the keyboard: `<Tab>` cycles, `<Esc>` in the input returns to code.
-- `<leader>cm` toggles the pane; opening it leaves the cursor ready to type.
+- `<leader>cc` toggles the pane; opening it leaves the cursor ready to type.
 
 ## R4 — Conversation
 
@@ -83,14 +83,14 @@ appear in the code.
 
 The plugin must not change any mapping or option the user did not configure,
 must not slow startup measurably, and must not spawn the agent until the first
-message is sent. (An explicit `<leader>cM` counts as an explicit request and
+message is sent. (An explicit `<leader>cm` counts as an explicit request and
 may start the agent to read the model list; nothing is sent to the model.)
 
 ## R12 — Model switching
 
 - The model list comes from the agent (`session/new` advertises the models it
   can run and the current one); the pane does not keep its own list.
-- A picker (`<leader>cM` / `:HermesModel`) shows that list with the current
+- A picker (`<leader>cm` / `:HermesModel`) shows that list with the current
   model marked and switches the live session with `session/set_model`.
 - The current model is visible in the pane.
 - The pick is re-applied to the next session in the same Neovim session.

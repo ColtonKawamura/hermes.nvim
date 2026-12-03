@@ -29,7 +29,7 @@ require("hermes").setup({
 })
 
 check("keys: toggle bound to the configured key", vim.fn.maparg(" zz", "n") ~= "", vim.fn.maparg(" zz", "n"))
-check("keys: default toggle not bound", vim.fn.maparg(" cm", "n") == "")
+check("keys: default toggle not bound", vim.fn.maparg(" cc", "n") == "")
 check("keys: send_selection=false leaves it unbound", vim.fn.maparg(" cA", "v") == "")
 check("keys: cancel=false leaves it unbound", vim.fn.maparg(" cC", "n") == "")
 check("commands: :Hermes exists", vim.fn.exists(":Hermes") == 2)

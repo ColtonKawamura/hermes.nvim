@@ -26,10 +26,10 @@ CONTENTS                                                    *hermes-contents*
   require("hermes").setup({
     command = { "hermes", "acp" },   -- argv (or a string split on spaces)
     keys = {
-      toggle = "<leader>cm",         -- false leaves a mapping unbound
+      toggle = "<leader>cc",         -- false leaves a mapping unbound
       send_selection = "<leader>cA",
       cancel = "<leader>cC",
-      model = "<leader>cM",
+      model = "<leader>cm",
     },
     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
     markers = nil,                   -- project markers; nil keeps the defaults
@@ -40,8 +40,8 @@ CONTENTS                                                    *hermes-contents*
 ==============================================================================
 3. KEYS                                                         *hermes-keys*
 
-                                                *hermes-<leader>cm*
-`<leader>cm`      Toggle the pane. Focus lands in the input box.
+                                                *hermes-<leader>cc*
+`<leader>cc`      Toggle the pane. Focus lands in the input box.
 
                                                 *hermes-<leader>cA*
 `<leader>cA`      Visual mode: put the selection in the input box as context.
@@ -49,8 +49,8 @@ CONTENTS                                                    *hermes-contents*
                                                 *hermes-<leader>cC*
 `<leader>cC`      Stop the agent while it is answering.
 
-                                                *hermes-<leader>cM*
-`<leader>cM`      Pick the model for this chat.
+                                                *hermes-<leader>cm*
+`<leader>cm`      Pick the model for this chat.
 
 Inside the pane:
 
@@ -90,7 +90,7 @@ editing belongs to a different project the bar adds `chat: <name>`;
 6. SWITCHING MODELS                                          *hermes-models*
 
 The model list comes from the agent: `session/new` advertises the models it can
-run and which one is current. |hermes-<leader>cM| or |:HermesModel| opens them
+run and which one is current. |hermes-<leader>cm| or |:HermesModel| opens them
 in a picker (the current one is ticked) and sends `session/set_model`.
 
 - The current model is shown at the top of the transcript.

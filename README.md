@@ -48,9 +48,10 @@ require("hermes").setup({
 
   -- false leaves a mapping unbound
   keys = {
-    toggle = "<leader>cm",
+    toggle = "<leader>cc",
     send_selection = "<leader>cA",
     cancel = "<leader>cC",
+    model = "<leader>cm",
   },
 
   -- user commands: :Hermes :HermesSource :HermesLog :HermesRestart
@@ -67,10 +68,10 @@ require("hermes").setup({
 
 | Key / command | Does |
 |---|---|
-| `<leader>cm` | toggle the pane (cursor lands in the input box) |
+| `<leader>cc` | toggle the pane (cursor lands in the input box) |
 | `<leader>cA` | visual: put the selection in the input as context |
 | `<leader>cC` | stop the agent mid-answer |
-| `<leader>cM` | pick the model for this chat |
+| `<leader>cm` | pick the model for this chat |
 | `:Hermes` | toggle the pane |
 | `:HermesSource` | show the markdown behind the rendered transcript |
 | `:HermesLog` | the agent's stderr, for when something goes wrong |
@@ -97,7 +98,7 @@ in whatever project you are in now.
 
 The model list comes from the agent, not from this plugin: `session/new`
 advertises every model the agent can run (with the provider that serves it) and
-which one is current. `<leader>cM` / `:HermesModel` opens that list in a picker
+which one is current. `<leader>cm` / `:HermesModel` opens that list in a picker
 with the current model ticked, and the pick goes back as `session/set_model`.
 
 - The current model is shown at the top of the transcript.
