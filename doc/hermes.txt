@@ -1,0 +1,103 @@
+*hermes.nvim*  A zero-dependency chat pane for Neovim
+
+==============================================================================
+CONTENTS                                                    *hermes-contents*
+
+  1. Requirements .................................. |hermes-requirements|
+  2. Setup ............................................... |hermes-setup|
+  3. Keys ................................................. |hermes-keys|
+  4. Commands ......................................... |hermes-commands|
+  5. The project the chat is in ......................... |hermes-project|
+  6. Zero dependencies ..................................... |hermes-zero|
+  7. Troubleshooting ................................ |hermes-troubleshoot|
+
+==============================================================================
+1. REQUIREMENTS                                         *hermes-requirements*
+
+- Neovim 0.10 or newer.
+- An ACP (Agent Client Protocol) agent on $PATH. The default command is
+  `hermes acp`. Set |hermes-setup| `command` for any other agent.
+
+==============================================================================
+2. SETUP                                                      *hermes-setup*
+
+>
+  require("hermes").setup({
+    command = { "hermes", "acp" },   -- argv (or a string split on spaces)
+    keys = {
+      toggle = "<leader>cm",         -- false leaves a mapping unbound
+      send_selection = "<leader>cA",
+      cancel = "<leader>cC",
+    },
+    commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
+    markers = nil,                   -- project markers; nil keeps the defaults
+  })
+<
+`setup()` must be called once; nothing works before it.
+
+==============================================================================
+3. KEYS                                                         *hermes-keys*
+
+                                                *hermes-<leader>cm*
+`<leader>cm`      Toggle the pane. Focus lands in the input box.
+
+                                                *hermes-<leader>cA*
+`<leader>cA`      Visual mode: put the selection in the input box as context.
+
+                                                *hermes-<leader>cC*
+`<leader>cC`      Stop the agent while it is answering.
+
+Inside the pane:
+
+  `<CR>`        send the input
+  `<S-CR>`      newline instead of sending (`<C-j>` also works)
+  `<Tab>`       cycle input -> transcript -> code window
+  `<Esc>`       leave the input for the code window
+  `<C-c>`       stop the agent
+  `q`           close the pane (transcript window)
+
+==============================================================================
+4. COMMANDS                                                 *hermes-commands*
+
+:Hermes                Toggle the pane.
+:HermesSource          Show the markdown behind the rendered transcript.
+:HermesLog             The agent's stderr, for when something goes wrong.
+:HermesRestart         Stop the agent; the next message starts a new chat in
+                       the project of the current file.
+
+==============================================================================
+5. THE PROJECT THE CHAT IS IN                              *hermes-project*
+
+A new chat resolves the project from the file in your code window: the nearest
+ancestor carrying a project marker (`hermes-setup` `markers`; `.git`,
+`.lun`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `package.json`,
+`Project.toml`, ... by default), falling back to Neovim's working directory.
+That root is sent to the agent as the ACP session's `cwd`, so it is the
+directory the agent reports and resolves relative paths against. It is shown
+above the input box.
+
+A chat in progress stays in the project it started in. When the file you are
+editing belongs to a different project the bar adds `chat: <name>`;
+:HermesRestart starts a new chat in the current one.
+
+==============================================================================
+6. ZERO DEPENDENCIES                                           *hermes-zero*
+
+`lua/hermes/` may `require` only its own modules, may use only Neovim's own
+runtime (`vim.*`, `vim.uv`, `vim.json`, the bundled `syntax/` files and
+extmarks), and may spawn exactly one process: the configured agent command.
+
+`scripts/check-zero-deps.sh` enforces it mechanically; `tests/run.sh` runs the
+headless specs.
+
+==============================================================================
+7. TROUBLESHOOTING                                     *hermes-troubleshoot*
+
+"Nope, it does not start"     |:HermesLog| shows the agent's stderr, and the
+                             transcript shows the error.
+No answer, no error           Check the agent can answer on its own:
+                             `hermes acp` must be able to reach a model.
+Wrong project in the bar      The marker list decides. Add your own with
+                             `markers = { ... }` in |hermes-setup|.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

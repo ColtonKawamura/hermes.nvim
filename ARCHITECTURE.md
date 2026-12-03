@@ -1,0 +1,128 @@
+# ARCHITECTURE — hermes.nvim
+
+Plain Lua under `lua/hermes/`, loaded by `require("hermes").setup()`. A plugin
+is just Lua files on the runtimepath: there is nothing to install or compile.
+
+## Layers
+
+| File | Owns |
+|---|---|
+| `init.lua` | `setup()`, keymaps, user commands (`:Hermes`, `:HermesSource`, `:HermesLog`, `:HermesRestart`) |
+| `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
+| `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
+| `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
+| `render.lua` | markdown source → **display lines** + highlight spans (headings, emphasis, lists, quotes, rules, code frames, math) |
+| `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
+| `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine) |
+
+## Data flow
+
+```
+input buffer ──<CR>──> chat.send()
+                         │
+                         ├─ hidden source buffer: "## You" + text
+                         └─ acp.request("session/prompt")
+                                 │  (stdio JSON, one object per line)
+                                 ▼
+                        the ACP agent process
+                                 │
+          session/update notifications (agent_message_chunk, tool_call, …)
+                                 ▼
+                     acp.dispatch ── vim.schedule ──> chat.handle_update
+                                 │
+                        append markdown to the hidden source buffer
+                                 │
+                        debounced (60 ms) render.paint()
+                                 │
+                    display lines written into the visible buffer
+                    + highlight spans as extmarks
+```
+
+The pane is therefore **two buffers**: `src_buf` (markdown, hidden, the record
+of the conversation) and `chat_buf` (what the user reads, read-only, rebuilt
+from `src_buf`). `:HermesSource` opens `src_buf` in a float.
+
+The agent may call back into us: `fs/read_text_file`, `fs/write_text_file`,
+`session/request_permission`. Those are registered through `acp.on()`.
+
+## Project context
+
+A chat is pinned to a project, the way a VS Code chat window is pinned to its
+workspace folder. `project.lua` resolves it from the buffer in the code window:
+the nearest ancestor with `.git` / `.lun` / a build file (the marker list is
+configurable), else Neovim's cwd. `chat.lua` keeps two values —
+`state.project` (what the file window shows right now, refreshed on
+BufEnter/WinEnter/DirChanged) and `state.pinned` (where the live session runs,
+set when the session starts). The input window's winbar is rendered from both,
+and `pinned.root` goes to `acp.start({ cwd = … })`, which puts it in
+`session/new`.
+
+Relative paths the agent asks for (`fs/read_text_file`) resolve against
+`acp.cwd`, so they land in the same project. The session is *not* restarted
+when the edited file moves to another project: `:HermesRestart` is the "new
+chat" verb, and the winbar says which project the live chat is in.
+
+Resolution is memoised per `(directory, ceiling)` and cleared when the pane
+opens or a chat restarts.
+
+## Invariants (each one is a bug that already happened once)
+
+1. **Every consumer callback runs on the main loop.** ACP I/O arrives in a
+   libuv read callback — a *fast event context*, where `nvim_buf_*` and
+   `nvim_win_*` are refused with `E5560`. `acp.lua` routes replies, updates and
+   server requests through `vim.schedule`.
+2. **The visible buffer is generated, never edited.** `src_buf` is the source of
+   truth; `chat_buf` is rewritten from it on every render and left
+   `nomodifiable`. Rendering is idempotent.
+3. **Display text must equal drawn text.** Anything that draws *over* the
+   source (conceal, `virt_text`) makes the buffer's logical width differ from
+   the screen, so source stays visible where different content was wanted and
+   Neovim wraps on the wrong width, breaking words. Decorative output has to be
+   emitted as display text too.
+4. **The visible buffer must not have a syntax-matched filetype.** Vim's own
+   `markdown` syntax conceals fenced-code delimiters and would fight whatever
+   the renderer drew.
+5. **Code highlighting needs a window and the *current* buffer.** `synID()`
+   answers for the current buffer, and the syntax engine only parses buffers
+   attached to a window — `vim.api.nvim_buf_call()` is enough and works
+   headless. Runs are cached by `(language, text)`.
+6. **The transport is `vim.uv.spawn`.** `vim.fn.jobstart` + `chansend` delivers
+   stdin only to a child already blocked in `read()`; an agent that boots first
+   never sees the bytes. libuv pipes are deterministic.
+7. **A parser branch must advance its position by at least one character.** A
+   branch that returned a box but not its new position left `pos = nil`, and
+   the caller re-parsed and died on `while pos <= n`. A non-advancing position
+   falls back to `pos + 1`.
+8. **Tall-delimiter glyphs are U+239B–U+23AD with mirrored pairs in a fixed
+   order** — left hooks `239B`/`239D`, right hooks `239E`/`23A0`, extensions
+   `239C`/`239F`.
+9. **Inline math is flattened onto the baseline, not joined.** Row above
+   becomes Unicode superscripts, row below subscripts (`e^{i\pi}` → `eⁱπ`).
+   A fraction is written `a/b`, because its baseline row is the rule.
+10. **The code window is captured before the pane splits.** `botright vsplit`
+    briefly puts the code buffer in the new window, so the `WinEnter` autocmd
+    sets `state.code_win` to a pane window; the project then resolved to
+    Neovim's cwd and the winbar named the wrong project. `chat.open()` restores
+    the window it was called from after both splits.
+
+## Where the zero-dependency rule is enforced
+
+`lua/hermes/` is the whole surface. It may `require` only `hermes.*`, and may
+use only `vim.*`, `vim.json`, `vim.fn.*`, the bundled `syntax/` files and
+extmarks. One process may be spawned: the agent command itself. No exception is
+allowed; if a feature needs one, the feature is written in Lua instead
+(`latex.lua` is the proof).
+
+Checked by `scripts/check-zero-deps.sh` (static: imports and subprocesses) and
+`tests/run.sh` (dynamic: renders a sample transcript headlessly and asserts the
+display lines and spans; resolves projects; drives the real `chat.lua` against
+a fake ACP agent and asserts the `session/new` cwd).
+
+## Adding a feature
+
+1. `SPEC.md` first if it changes what the pane must do.
+2. Pick the layer above; keep rendering in `render.lua`, keep protocol in
+   `acp.lua`.
+3. Headless test in `tests/`; visual check in a pty (headless draws nothing).
+4. `scripts/check-zero-deps.sh && tests/run.sh`.
+5. Record the choice in `DECISIONS.md` if it was a choice.

@@ -1,0 +1,658 @@
+-- hermes.chat — the chat panel: transcript buffer, input box, ACP streaming,
+-- tool-call lines, and the keymaps that bounce the cursor between the panel
+-- and the code window.
+--
+-- Layout (VS Code style): a full-height vertical split on the right, the
+-- transcript on top, a 6-line input box pinned at the bottom.
+
+local M = {}
+
+local acp = require("hermes.acp")
+local render = require("hermes.render")
+local project = require("hermes.project")
+
+local uv = vim.uv
+
+local S = {
+  open = false,
+  busy = false,
+  chat_buf = nil,
+  input_buf = nil,
+  chat_win = nil,
+  input_win = nil,
+  code_win = nil,       -- the window to return to
+  tool_rows = {},       -- toolCallId -> 0-based row of its status line
+  current_block = nil,  -- "user" | "assistant"
+  render_timer = nil,
+  think_marks = nil,
+  project = nil,        -- the project the code window is in right now
+  pinned = nil,         -- { root, name } of the project the live session runs in
+}
+
+--------------------------------------------------------------------------
+-- transcript plumbing
+--------------------------------------------------------------------------
+
+local function slice(t, first, last)
+  local out = {}
+  for i = first, math.min(last, #t) do out[#out + 1] = t[i] end
+  return out
+end
+
+local function at_bottom(win)
+  if not (win and vim.api.nvim_win_is_valid(win)) then return false end
+  local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  local cur = vim.api.nvim_win_get_cursor(win)[1]
+  return cur >= last - 1
+end
+
+local function scroll_to_bottom(win, stick)
+  if not stick or not (win and vim.api.nvim_win_is_valid(win)) then return end
+  local n = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  pcall(vim.api.nvim_win_set_cursor, win, { n, 0 })
+end
+
+--- Append one line (or several) to the transcript.
+local function push(line_or_lines)
+  if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then return end
+  local lines = type(line_or_lines) == "table" and line_or_lines or { line_or_lines }
+  local stick = at_bottom(S.chat_win)
+  vim.api.nvim_buf_set_lines(S.src_buf, -1, -1, false, lines)
+  scroll_to_bottom(S.chat_win, stick)
+end
+
+--- Append streamed text, continuing the last line.
+local function append_text(text, stick)
+  if text == nil or text == "" then return end
+  if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then return end
+  local lines = vim.split(text, "\n", { plain = true })
+  local last = vim.api.nvim_buf_line_count(S.src_buf) - 1
+  local tail = vim.api.nvim_buf_get_lines(S.src_buf, last, last + 1, false)[1] or ""
+  vim.api.nvim_buf_set_lines(S.src_buf, last, last + 1, false, { tail .. lines[1] })
+  if #lines > 1 then
+    vim.api.nvim_buf_set_lines(S.src_buf, last + 1, last + 1, false, slice(lines, 2, #lines))
+  end
+  scroll_to_bottom(S.chat_win, stick)
+end
+
+--- Re-render the transcript (debounced: streaming fires many chunks).
+local function schedule_render(delay)
+  if not S.render_timer then S.render_timer = uv.new_timer() else S.render_timer:stop() end
+  S.render_timer:start(delay or 60, 0, vim.schedule_wrap(function()
+    if S.render_timer then S.render_timer:stop() end
+    if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then return end
+    if not (S.chat_buf and vim.api.nvim_buf_is_valid(S.chat_buf)) then return end
+    local width = (S.chat_win and vim.api.nvim_win_is_valid(S.chat_win))
+        and vim.api.nvim_win_get_width(S.chat_win) or 60
+    local stick = at_bottom(S.chat_win)
+    local src = vim.api.nvim_buf_get_lines(S.src_buf, 0, -1, false)
+    render.paint(src, S.chat_buf, { width = width, busy = S.busy })
+    if stick then scroll_to_bottom(S.chat_win, true) end
+  end))
+end
+
+M.schedule_render = schedule_render
+
+--------------------------------------------------------------------------
+-- project context (VS Code's workspace folder)
+--------------------------------------------------------------------------
+
+--- The project the code window is in right now.
+local function project_now()
+  return project.for_win(S.code_win)
+end
+
+--- `%` starts a statusline item; project names may contain one.
+local function statusline_safe(s)
+  return (tostring(s):gsub("%%", "%%%%"))
+end
+
+--- The input box's winbar: `nvim  ~/.config/nvim`, plus the project a live
+--- chat is pinned to when it differs from the file being edited.
+local function winbar_text()
+  local p = S.project
+  if not p then return "" end
+  local line = (" %%#HermesProjectName#%s%%* %%#HermesDim#%s%%*")
+    :format(statusline_safe(p.name), statusline_safe(project.display(p.root)))
+  if S.pinned and S.pinned.root ~= p.root then
+    line = line .. ("  %%#HermesProjectWarn#chat: %s%%*"):format(statusline_safe(S.pinned.name))
+  end
+  return line
+end
+
+--- Re-resolve the project from the code window and redraw the winbar.
+local function refresh_project()
+  S.project = project_now()
+  if S.input_win and vim.api.nvim_win_is_valid(S.input_win) then
+    pcall(function() vim.wo[S.input_win].winbar = winbar_text() end)
+  end
+end
+
+M.refresh_project = refresh_project
+
+--------------------------------------------------------------------------
+-- panel windows
+--------------------------------------------------------------------------
+
+local function panel_width()
+  return math.max(40, math.floor(vim.o.columns * 0.34))
+end
+
+local function ensure_buffers()
+  -- the transcript is markdown held in a hidden buffer ...
+  if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then
+    S.src_buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[S.src_buf].bufhidden = "hide"
+    vim.bo[S.src_buf].swapfile = false
+    vim.bo[S.src_buf].filetype = "hermesmarkdown"
+    vim.b[S.src_buf].hermes_kind = "source"
+  end
+  -- ... and the pane displays the rendered result of it, never the markdown.
+  if not (S.chat_buf and vim.api.nvim_buf_is_valid(S.chat_buf)) then
+    S.chat_buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[S.chat_buf].bufhidden = "hide"
+    vim.bo[S.chat_buf].swapfile = false
+    vim.bo[S.chat_buf].filetype = "hermeschat"
+    vim.bo[S.chat_buf].modifiable = false
+    vim.b[S.chat_buf].hermes_kind = "chat"
+  end
+  if not (S.input_buf and vim.api.nvim_buf_is_valid(S.input_buf)) then
+    S.input_buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[S.input_buf].bufhidden = "hide"
+    vim.bo[S.input_buf].swapfile = false
+    vim.bo[S.input_buf].filetype = "hermesinput"
+    vim.b[S.input_buf].hermes_kind = "input"
+  end
+end
+
+local function chat_win_options(win)
+  local o = vim.wo[win]
+  o.conceallevel = 2
+  o.concealcursor = "nc"
+  o.wrap = true
+  o.linebreak = true
+  o.breakindent = true
+  o.signcolumn = "no"
+  o.number = false
+  o.relativenumber = false
+  o.cursorline = false
+  o.cursorcolumn = false
+  o.spell = false
+  o.foldcolumn = "0"
+  o.list = false
+  o.fillchars = "eob: "
+end
+
+local function input_win_options(win)
+  local o = vim.wo[win]
+  o.conceallevel = 2
+  o.wrap = true
+  o.linebreak = true
+  o.signcolumn = "no"
+  o.number = false
+  o.relativenumber = false
+  o.winfixheight = true
+  o.fillchars = "eob: "
+end
+
+--- Open the panel. Focus lands in the input box unless opts.insert == false.
+function M.open(opts)
+  opts = opts or {}
+  ensure_buffers()
+
+  if S.open and S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
+    if S.input_win and vim.api.nvim_win_is_valid(S.input_win) then
+      pcall(vim.api.nvim_set_current_win, S.input_win)
+      if opts.insert ~= false then vim.cmd("startinsert") end
+    end
+    refresh_project()
+    return
+  end
+
+  local cur = vim.api.nvim_get_current_win()
+  if vim.b[vim.api.nvim_win_get_buf(cur)].hermes_kind == nil then
+    S.code_win = cur
+  end
+
+  -- a fresh pane is a fresh look at the filesystem (a repo may be new)
+  project.clear_cache()
+
+  vim.cmd("botright vsplit")
+  S.chat_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(S.chat_win, S.chat_buf)
+  pcall(vim.api.nvim_win_set_width, S.chat_win, panel_width())
+  chat_win_options(S.chat_win)
+
+  vim.cmd("belowright split")
+  S.input_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(S.input_win, S.input_buf)
+  -- 7 rows: the winbar takes one, leaving the usual 6 text lines
+  pcall(vim.api.nvim_win_set_height, S.input_win, 7)
+  input_win_options(S.input_win)
+
+  S.open = true
+  -- Splitting moves focus through windows that briefly hold the code buffer,
+  -- so the WinEnter autocmd can leave S.code_win on a pane window. It is still
+  -- the window the pane was opened from.
+  if cur and vim.api.nvim_win_is_valid(cur) then S.code_win = cur end
+  refresh_project()
+  vim.api.nvim_set_current_win(S.input_win)
+  if opts.insert ~= false then vim.cmd("startinsert") end
+  schedule_render(0)
+end
+
+function M.close()
+  for _, w in ipairs({ S.input_win, S.chat_win }) do
+    if w and vim.api.nvim_win_is_valid(w) then pcall(vim.api.nvim_win_close, w, true) end
+  end
+  S.input_win, S.chat_win = nil, nil
+  S.open = false
+  if S.code_win and vim.api.nvim_win_is_valid(S.code_win) then
+    pcall(vim.api.nvim_set_current_win, S.code_win)
+  end
+end
+
+function M.toggle(opts)
+  if S.open then M.close() else M.open(opts) end
+end
+
+--- Cycle focus: input -> transcript -> code window -> input.
+function M.bounce()
+  local cur = vim.api.nvim_get_current_win()
+  if cur == S.input_win then
+    if S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
+      pcall(vim.api.nvim_set_current_win, S.chat_win)
+    end
+  elseif cur == S.chat_win then
+    local target = (S.code_win and vim.api.nvim_win_is_valid(S.code_win)) and S.code_win or S.input_win
+    if target and vim.api.nvim_win_is_valid(target) then
+      pcall(vim.api.nvim_set_current_win, target)
+    end
+  else
+    S.code_win = cur
+    if S.input_win and vim.api.nvim_win_is_valid(S.input_win) then
+      pcall(vim.api.nvim_set_current_win, S.input_win)
+      vim.cmd("startinsert")
+    end
+  end
+end
+
+--------------------------------------------------------------------------
+-- transcript content
+--------------------------------------------------------------------------
+
+local ROLE = { user = "You", assistant = "Hermes" }
+
+local function add_role_header(role)
+  if S.current_block == role then return end
+  local count = vim.api.nvim_buf_line_count(S.src_buf)
+  local last = vim.api.nvim_buf_get_lines(S.src_buf, count - 1, count, false)[1]
+  if last ~= nil and last ~= "" then push("") end
+  push("## " .. (ROLE[role] or role))
+  push("")
+  S.current_block = role
+end
+
+local TOOL_PREFIX = "▸ "
+
+local function add_tool_line(id, text)
+  local row = vim.api.nvim_buf_line_count(S.src_buf) - 1
+  push(TOOL_PREFIX .. text)
+  if id then S.tool_rows[id] = row end
+  return row
+end
+
+local function update_tool_line(id, text)
+  local row = S.tool_rows[id]
+  if not row or row >= vim.api.nvim_buf_line_count(S.src_buf) then return end
+  vim.api.nvim_buf_set_lines(S.src_buf, row, row + 1, false, { TOOL_PREFIX .. text })
+end
+
+--------------------------------------------------------------------------
+-- ACP events
+--------------------------------------------------------------------------
+
+local function handle_update(u)
+  local kind = u.sessionUpdate or ""
+
+  if kind == "agent_message_chunk" then
+    local text = u.content and u.content.text or ""
+    if text ~= "" then
+      add_role_header("assistant")
+      append_text(text, at_bottom(S.chat_win))
+      schedule_render()
+    end
+
+  elseif kind == "tool_call" then
+    add_role_header("assistant")
+    local id = u.toolCallId or ("t" .. tostring(vim.uv.now()))
+    local title = u.title or u.kind or "tool"
+    local status = u.status or "pending"
+    local mark = (status == "completed" and "✓") or (status == "failed" and "✗") or "…"
+    add_tool_line(id, ("%s %s"):format(mark, title))
+    schedule_render()
+
+  elseif kind == "tool_call_update" then
+    local id = u.toolCallId
+    local status = u.status or "pending"
+    local mark = (status == "completed" and "✓") or (status == "failed" and "✗")
+        or (status == "cancelled" and "⨯") or "…"
+    local row = id and S.tool_rows[id]
+    if row then
+      local line = vim.api.nvim_buf_get_lines(S.src_buf, row, row + 1, false)[1] or ""
+      local body = u.title or line:gsub("^" .. TOOL_PREFIX .. "%S+ ", "")
+      update_tool_line(id, ("%s %s"):format(mark, body))
+      schedule_render()
+    end
+  end
+end
+
+--------------------------------------------------------------------------
+-- sending
+--------------------------------------------------------------------------
+
+local function input_text()
+  if not (S.input_buf and vim.api.nvim_buf_is_valid(S.input_buf)) then return "" end
+  local text = table.concat(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false), "\n")
+  return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+M.input_text = input_text
+
+local function clear_input()
+  vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, {})
+end
+
+--- Send whatever is in the input box to the agent.
+function M.send()
+  if S.busy then
+    vim.notify("hermes: still working — <C-c> in the chat to stop", vim.log.levels.WARN)
+    return
+  end
+  local text = input_text()
+  if text == "" then return end
+  clear_input()
+  M.open({ insert = false })
+
+  add_role_header("user")
+  append_text(text, true)
+  push("")
+  S.current_block = nil
+  S.busy = true
+  schedule_render(0)
+
+  local function dispatch()
+    acp.request("session/prompt", {
+      sessionId = acp.session_id,
+      prompt = { { type = "text", text = text } },
+    }, function(res, err)
+      S.busy = false
+      if err then
+        push("")
+        push("**error:** " .. tostring(err.message or err.code))
+      elseif res and res.stopReason == "cancelled" then
+        push("")
+        push("_stopped._")
+      end
+      S.current_block = nil
+      push("")
+      schedule_render(0)
+    end)
+  end
+
+  if acp.state == "session" then
+    dispatch()
+  else
+    -- A new chat is pinned to the project of the file being edited, the way a
+    -- VS Code chat window is pinned to its workspace folder. The agent gets it
+    -- as the ACP session cwd.
+    S.project = project_now()
+    S.pinned = { root = S.project.root, name = S.project.name }
+    refresh_project()
+    push("_starting agent in **" .. S.pinned.name .. "** (" .. project.display(S.pinned.root) .. ")…_")
+    schedule_render(0)
+    acp.start({ cwd = S.pinned.root }, function()
+      dispatch()
+    end, function(msg)
+      S.busy = false
+      push("")
+      push("**could not start the agent:** " .. tostring(msg))
+      schedule_render(0)
+    end)
+  end
+end
+
+function M.cancel()
+  if not S.busy then return end
+  acp.cancel()
+  S.busy = false
+  schedule_render(0)
+end
+
+--- Stop the agent so the next message opens a new chat, pinned to whatever
+--- project the code window is in now (VS Code's "New Chat").
+--- Returns the project the new chat will start in.
+function M.restart()
+  acp.stop()
+  S.busy = false
+  S.pinned = nil
+  project.clear_cache()
+  refresh_project()
+  return S.project
+end
+
+--- Put a visual selection (or the whole buffer) into the input box as context.
+function M.add_selection()
+  local mode = vim.fn.mode()
+  local lines
+  if mode == "v" or mode == "V" or mode == "\22" then
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "x", false)
+    local s = vim.fn.getpos("'<")
+    local e = vim.fn.getpos("'>")
+    lines = vim.api.nvim_buf_get_lines(0, s[2] - 1, e[2], false)
+    if mode == "v" and #lines == 1 then
+      lines = { lines[1]:sub(s[3], e[3]) }
+    end
+  else
+    lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+  end
+
+  local ft = vim.bo.filetype
+  local name = vim.fn.expand("%:t")
+  local block = {
+    ("Context from `%s`:"):format(name ~= "" and name or "[no name]"),
+    "```" .. (ft ~= "" and ft or ""),
+  }
+  for _, l in ipairs(lines) do block[#block + 1] = l end
+  block[#block + 1] = "```"
+  block[#block + 1] = ""
+
+  M.open({ insert = false })
+  local merged = {}
+  for _, l in ipairs(block) do merged[#merged + 1] = l end
+  for _, l in ipairs(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false)) do
+    merged[#merged + 1] = l
+  end
+  vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, merged)
+  pcall(vim.api.nvim_set_current_win, S.input_win)
+  vim.cmd("normal! G")
+  vim.cmd("startinsert!")
+end
+
+--------------------------------------------------------------------------
+-- agent -> client requests (files + approvals)
+--------------------------------------------------------------------------
+
+local function resolve_path(p)
+  if not p then return nil end
+  if p:sub(1, 1) == "/" then return p end
+  return (acp.cwd or vim.fn.getcwd()) .. "/" .. p
+end
+
+local function find_loaded_buf(path)
+  local target = vim.fn.fnamemodify(path, ":p")
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(b) then
+      local name = vim.api.nvim_buf_get_name(b)
+      if name ~= "" and vim.fn.fnamemodify(name, ":p") == target then return b end
+    end
+  end
+  return nil
+end
+
+local function install_handlers()
+  acp.on("fs/read_text_file", function(params, respond)
+    local path = resolve_path(params.path)
+    if not path then return respond(nil, { message = "no path" }) end
+    local buf = find_loaded_buf(path)
+    local content
+    if buf then
+      content = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+    elseif vim.fn.filereadable(path) == 1 then
+      content = table.concat(vim.fn.readfile(path), "\n")
+    else
+      return respond(nil, { message = "file not found: " .. path })
+    end
+    if params.line or params.limit then
+      local lines = vim.split(content, "\n", { plain = true })
+      local from = params.line or 1
+      local to = params.limit and math.min(#lines, from + params.limit - 1) or #lines
+      content = table.concat(slice(lines, from, to), "\n")
+    end
+    respond({ content = content })
+  end)
+
+  acp.on("fs/write_text_file", function(params, respond)
+    local path = resolve_path(params.path)
+    if not path then return respond(nil, { message = "no path" }) end
+    local buf = find_loaded_buf(path)
+    if buf and vim.bo[buf].modifiable then
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false,
+        vim.split(params.content or "", "\n", { plain = true }))
+    else
+      local dir = vim.fn.fnamemodify(path, ":h")
+      if vim.fn.isdirectory(dir) == 0 then vim.fn.mkdir(dir, "p") end
+      local ok, err = pcall(vim.fn.writefile,
+        vim.split(params.content or "", "\n", { plain = true }), path)
+      if not ok then return respond(nil, { message = tostring(err) }) end
+    end
+    respond({})
+  end)
+
+  acp.on("session/request_permission", function(params, respond)
+    local options = params.options or {}
+    local labels = {}
+    for _, o in ipairs(options) do labels[#labels + 1] = o.name or o.optionId or "?" end
+    local title = (params.toolCall and params.toolCall.title) or "Hermes needs permission"
+    vim.ui.select(labels, { prompt = title }, function(_, idx)
+      if idx and options[idx] then
+        respond({ outcome = { outcome = "selected", optionId = options[idx].optionId } })
+      else
+        respond({ outcome = { outcome = "cancelled" } })
+      end
+    end)
+  end)
+
+  for _, method in ipairs({ "terminal/create", "terminal/output", "terminal/wait_for_exit",
+                            "terminal/kill", "terminal/release" }) do
+    acp.on(method, function(_, respond)
+      respond(nil, { message = "the editor terminal is not wired up; the agent runs its own shell" })
+    end)
+  end
+end
+
+--------------------------------------------------------------------------
+-- setup
+--------------------------------------------------------------------------
+
+--- Follow a tool-call status line so <CR> on it can open the file.
+function M.setup(cfg)
+  cfg = cfg or {}
+  render.define_highlights()
+  ensure_buffers()
+
+  acp.on_update(handle_update)
+  acp.on_exit(function()
+    S.pinned = nil
+    refresh_project()
+    if S.busy then
+      S.busy = false
+      push("")
+      push("_agent exited._")
+      schedule_render(0)
+    end
+  end)
+  install_handlers()
+
+  local function map(buf, mode, lhs, rhs, desc)
+    vim.keymap.set(mode, lhs, rhs, { buffer = buf, silent = true, desc = desc })
+  end
+
+  -- transcript
+  map(S.chat_buf, "n", "q", function() M.close() end, "Close chat")
+  map(S.chat_buf, "n", "<Tab>", function() M.bounce() end, "Next pane")
+  map(S.chat_buf, "n", "<CR>", function()
+    pcall(vim.api.nvim_set_current_win, S.input_win)
+    vim.cmd("startinsert!")
+  end, "Go to input")
+  map(S.chat_buf, "n", "<C-c>", function() M.cancel() end, "Stop the agent")
+
+  -- input
+  map(S.input_buf, "i", "<CR>", function() M.send() end, "Send")
+  map(S.input_buf, "n", "<CR>", function() M.send() end, "Send")
+  map(S.input_buf, "i", "<S-CR>", function()
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-v><CR>", true, false, true), "n", false)
+  end, "Newline without sending")
+  map(S.input_buf, "i", "<C-j>", function()
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-v><CR>", true, false, true), "n", false)
+  end, "Newline without sending")
+  map(S.input_buf, { "i", "n" }, "<C-c>", function()
+    vim.cmd("stopinsert")
+    M.cancel()
+  end, "Stop the agent")
+  map(S.input_buf, { "i", "n" }, "<Tab>", function() M.bounce() end, "Next pane")
+  map(S.input_buf, "n", "<Esc>", function()
+    if S.code_win and vim.api.nvim_win_is_valid(S.code_win) then
+      pcall(vim.api.nvim_set_current_win, S.code_win)
+    end
+  end, "Back to code")
+
+  -- Follow the file window: the project is whatever file the user is editing.
+  vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter" }, {
+    callback = function()
+      local win = vim.api.nvim_get_current_win()
+      if vim.b[vim.api.nvim_win_get_buf(win)].hermes_kind ~= nil then return end
+      S.code_win = win
+      if S.open then refresh_project() end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("DirChanged", {
+    callback = function()
+      if S.open then refresh_project() end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("VimResized", {
+    callback = function()
+      if S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
+        pcall(vim.api.nvim_win_set_width, S.chat_win, panel_width())
+        schedule_render(0)
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    callback = function()
+      if S.src_buf and not vim.api.nvim_buf_is_valid(S.src_buf) then S.src_buf = nil end
+      if S.chat_buf and not vim.api.nvim_buf_is_valid(S.chat_buf) then S.chat_buf = nil end
+      if S.input_buf and not vim.api.nvim_buf_is_valid(S.input_buf) then S.input_buf = nil end
+      if S.src_buf == nil then S.open = false; S.chat_win, S.input_win = nil, nil end
+    end,
+  })
+
+  if cfg.command then acp.setup({ command = cfg.command }) end
+end
+
+M.state = S
+
+return M

@@ -1,0 +1,86 @@
+# SPEC — hermes.nvim
+
+Requirements for the in-editor chat pane. Propose changes; do not quietly
+rewrite them.
+
+## R1 — Zero dependencies (hard)
+
+No third-party code may run inside this plugin. `lua/hermes/` may only
+`require` its own modules, and may only use Neovim's built-in runtime.
+Checked by `scripts/check-zero-deps.sh`.
+
+## R2 — No external program except the agent
+
+The pane may spawn exactly one process: the configured agent command
+(`hermes acp` by default). No `utftex`, no `curl`, no `node`, no helper
+binaries. Math is laid out in Lua; code highlighting comes from Neovim's own
+`syntax/` files.
+
+## R3 — The pane
+
+- A vertical split pinned to the right, full height, ~34% of the width.
+- Transcript on top, a 6-line input box pinned at the bottom.
+- The cursor moves between input, transcript and the code window without
+  leaving the keyboard: `<Tab>` cycles, `<Esc>` in the input returns to code.
+- `<leader>cm` toggles the pane; opening it leaves the cursor ready to type.
+
+## R4 — Conversation
+
+- Messages stream token by token into the transcript as they arrive.
+- A visible indicator while the agent is working; `<C-c>` stops it.
+- Tool calls appear as dim one-line entries that flip to ✓ / ✗ when they finish.
+- Agent errors are shown in the transcript, not swallowed.
+
+## R5 — Markdown rendering
+
+The pane shows the rendered result, never the markdown source. Source text
+lives in a hidden buffer; the visible buffer holds display text with highlight
+spans, so what is drawn is exactly what is in the buffer. At minimum: headings
+(with a rule under levels 1–2), bold, italic, strikethrough, inline code, links
+(label only, with a `↗` marker), bullet and numbered lists, block quotes,
+horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
+
+## R6 — Code blocks
+
+Fenced blocks are drawn as a box with the language in the top border and are
+syntax-highlighted by Neovim's own `syntax/` files for whatever language is
+requested and supported. A block that is still streaming is drawn unclosed.
+
+## R7 — LaTeX
+
+- `$inline$` renders in place as Unicode super/subscripts; `$$display$$`
+  renders as a 2D block. The LaTeX source is never shown.
+- Fractions stack, radicals draw, sums and integrals carry limits.
+- Pure Lua: no utftex, no MathJax, no image protocol.
+
+## R8 — Agent integration
+
+- The agent reads and writes files through the client (`fs/read_text_file`,
+  `fs/write_text_file`); edits to open buffers land in the buffer.
+- Permission requests surface as a picker; a missing answer denies.
+- Agent edits are never auto-approved.
+
+## R9 — The chat knows the project
+
+- A new chat starts in the project of the file in the code window, with no
+  path typed by hand: the nearest ancestor carrying a project marker, else
+  Neovim's working directory.
+- The agent receives that root as the ACP session's `cwd` — the directory it
+  reports as its working directory and resolves relative paths against.
+- The pane shows which project it is in.
+- A chat already in progress stays pinned to the project it started in, and
+  the indicator names it when the edited file is in a different project.
+  `:HermesRestart` starts a new chat in the project the editor is in now.
+
+## R10 — Configuration, no defaults for one machine
+
+`setup()` is the only entry point. The agent command, the keymaps, whether the
+user commands are created and the project marker list all come from it. No
+absolute paths, host names, profile names, model endpoints or personal data may
+appear in the code.
+
+## R11 — No regressions elsewhere
+
+The plugin must not change any mapping or option the user did not configure,
+must not slow startup measurably, and must not spawn the agent until the first
+message is sent.
