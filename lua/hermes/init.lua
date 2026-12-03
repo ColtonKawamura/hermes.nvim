@@ -11,7 +11,7 @@
 --     command = { "hermes", "acp" },   -- argv of the ACP agent (or a string)
 --     keys = {                         -- false leaves a key unbound
 --       toggle = "<leader>cc",
---       send_selection = "<leader>cA",
+--       send_selection = { "<leader>cd", "<leader>cA" },
 --       cancel = "<leader>cC",
 --       model = "<leader>cm",
 --     },
@@ -25,7 +25,8 @@ local DEFAULTS = {
   command = { "hermes", "acp" },
   keys = {
     toggle = "<leader>cc",
-    send_selection = "<leader>cA",
+    -- a list binds every key in it to the same action
+    send_selection = { "<leader>cd", "<leader>cA" },
     cancel = "<leader>cC",
     model = "<leader>cm",
   },
@@ -33,7 +34,12 @@ local DEFAULTS = {
 }
 
 function M.setup(cfg)
-  cfg = vim.tbl_deep_extend("force", DEFAULTS, cfg or {})
+  cfg = cfg or {}
+  -- shallow on purpose: `keys` values may be lists, and deep-extending a list
+  -- would keep the default's tail (`{ "<leader>cz" }` would leave cA bound)
+  local keys = vim.tbl_extend("force", DEFAULTS.keys, cfg.keys or {})
+  cfg = vim.tbl_extend("force", DEFAULTS, cfg)
+  cfg.keys = keys
 
   local ok, chat = pcall(require, "hermes.chat")
   if not ok then
@@ -46,9 +52,14 @@ function M.setup(cfg)
     require("hermes.project").set_markers(cfg.markers)
   end
 
-  -- keymaps: a `false` value is how the user says "I bind this myself"
+  -- keymaps: a `false` value is how the user says "I bind this myself"; a list
+  -- binds every key in it to the same action
   local function bind(modes, key, fn, desc)
     if key == false or key == nil then return end
+    if type(key) == "table" then
+      for _, k in ipairs(key) do bind(modes, k, fn, desc) end
+      return
+    end
     vim.keymap.set(modes, key, fn, { desc = desc })
   end
 

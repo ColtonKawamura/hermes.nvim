@@ -49,7 +49,7 @@ require("hermes").setup({
   -- false leaves a mapping unbound
   keys = {
     toggle = "<leader>cc",
-    send_selection = "<leader>cA",
+    send_selection = { "<leader>cd", "<leader>cA" },
     cancel = "<leader>cC",
     model = "<leader>cm",
   },
@@ -69,7 +69,7 @@ require("hermes").setup({
 | Key / command | Does |
 |---|---|
 | `<leader>cc` | toggle the pane (cursor lands in the input box) |
-| `<leader>cA` | visual: put the selection in the input as context |
+| `<leader>cd` / `<leader>cA` | visual: put the selection in the input as context |
 | `<leader>cC` | stop the agent mid-answer |
 | `<leader>cm` | pick the model for this chat |
 | `:Hermes` | toggle the pane |

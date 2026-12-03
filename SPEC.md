@@ -23,6 +23,8 @@ binaries. Math is laid out in Lua; code highlighting comes from Neovim's own
 - The cursor moves between input, transcript and the code window without
   leaving the keyboard: `<Tab>` cycles, `<Esc>` in the input returns to code.
 - `<leader>cc` toggles the pane; opening it leaves the cursor ready to type.
+- In visual mode `<leader>cd` (and its alias `<leader>cA`) puts the selection
+  in the input box as a fenced context block and leaves the cursor there.
 
 ## R4 — Conversation
 

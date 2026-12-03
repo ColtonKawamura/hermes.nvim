@@ -27,7 +27,7 @@ CONTENTS                                                    *hermes-contents*
     command = { "hermes", "acp" },   -- argv (or a string split on spaces)
     keys = {
       toggle = "<leader>cc",         -- false leaves a mapping unbound
-      send_selection = "<leader>cA",
+      send_selection = { "<leader>cd", "<leader>cA" },
       cancel = "<leader>cC",
       model = "<leader>cm",
     },
@@ -43,8 +43,9 @@ CONTENTS                                                    *hermes-contents*
                                                 *hermes-<leader>cc*
 `<leader>cc`      Toggle the pane. Focus lands in the input box.
 
-                                                *hermes-<leader>cA*
-`<leader>cA`      Visual mode: put the selection in the input box as context.
+                                          *hermes-<leader>cd* *hermes-<leader>cA*
+`<leader>cd`      Visual mode: put the selection in the input box as context
+`<leader>cA`      The same, for anyone who grew up on cA.
 
                                                 *hermes-<leader>cC*
 `<leader>cC`      Stop the agent while it is answering.
