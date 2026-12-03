@@ -54,6 +54,7 @@ function M.define_highlights()
   set("HermesDim", { link = first_existing({ "Comment" }, "Comment") })
   set("HermesProjectName", { link = first_existing({ "Title" }, "Title"), bold = true })
   set("HermesProjectWarn", { link = first_existing({ "DiagnosticWarn" }, "WarningMsg") })
+  set("HermesModel", { link = first_existing({ "Special" }, "Special") })
   set("HermesError", { link = first_existing({ "DiagnosticError" }, "ErrorMsg") })
 end
 

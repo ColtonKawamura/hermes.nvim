@@ -65,6 +65,19 @@ chat" verb, and the winbar says which project the live chat is in.
 Resolution is memoised per `(directory, ceiling)` and cleared when the pane
 opens or a chat restarts.
 
+## Models
+
+`session/new` answers with `models = { availableModels, currentModelId }` and
+`acp.lua` keeps it as `M.models`. `chat.lua` renders the current model in the
+transcript's winbar, `choose_model()` lists `available` through
+`vim.ui.select` (the current one ticked) and sends `session/set_model`.
+`chat.state.model_id` is the user's pick, and `with_model()` re-applies it when
+the next session starts — a switch survives `:HermesRestart`.
+
+The agent refuses a switch mid-turn (it would strand the running turn), so the
+picker refuses first while `state.busy`. A failed switch carries the agent's
+reason (`error.data.details`) and is shown, not swallowed.
+
 ## Invariants (each one is a bug that already happened once)
 
 1. **Every consumer callback runs on the main loop.** ACP I/O arrives in a
@@ -99,7 +112,13 @@ opens or a chat restarts.
 9. **Inline math is flattened onto the baseline, not joined.** Row above
    becomes Unicode superscripts, row below subscripts (`e^{i\pi}` → `eⁱπ`).
    A fraction is written `a/b`, because its baseline row is the rule.
-10. **The code window is captured before the pane splits.** `botright vsplit`
+10. **An exit callback must be for the process that is still current.** A
+    `stop()` followed by a `start()` (what `:HermesRestart` then a message
+    does) leaves the old process's exit callback queued; it used to tear down
+    the *new* session — `state = "exited"`, `session_id = nil` — so the first
+    message of the new chat failed and a remembered model was never applied.
+    The callback now returns early unless `proc` is still its own handle.
+11. **The code window is captured before the pane splits.** `botright vsplit`
     briefly puts the code buffer in the new window, so the `WinEnter` autocmd
     sets `state.code_win` to a pane window; the project then resolved to
     Neovim's cwd and the winbar named the wrong project. `chat.open()` restores

@@ -28,6 +28,7 @@ M.state = "stopped"         -- stopped | starting | ready | session | exited
 M.session_id = nil
 M.cwd = nil
 M.command = nil
+M.models = nil              -- { available = { {modelId,name,description}, … }, current = "<id>" }
 
 local DEFAULT_COMMAND = { "hermes", "acp" }
 
@@ -229,15 +230,19 @@ function M.start(opts, on_ready, on_error)
   local args = {}
   for i = 2, #argv do args[#args + 1] = argv[i] end
 
-  local spawn_ok
-  spawn_ok, proc = pcall(uv.spawn, argv[1], {
+  local spawn_ok, this_proc
+  spawn_ok, this_proc = pcall(uv.spawn, argv[1], {
     args = args,
     cwd = M.cwd,
     stdio = { stdin_pipe, stdout_pipe, stderr_pipe },
   }, function(code, signal)
+    -- A stop() followed by a start() leaves the old process's exit callback
+    -- queued; it must not tear down the session that replaced it.
+    if proc ~= this_proc then return end
     teardown()
     M.state = "exited"
     M.session_id = nil
+    M.models = nil
     for id, cb in pairs(pending) do
       pending[id] = nil
       pcall(cb, nil, { code = -32000, message = "agent exited (code " .. tostring(code) .. ")" })
@@ -248,6 +253,7 @@ function M.start(opts, on_ready, on_error)
     end
   end)
 
+  proc = this_proc
   if not spawn_ok or not proc then
     teardown()
     M.state = "stopped"
@@ -299,8 +305,31 @@ function M.start_session(on_ready, on_error)
       return
     end
     M.session_id = res and res.sessionId
+    -- session/new advertises the models the agent can run: { availableModels, currentModelId }
+    local m = res and res.models
+    if type(m) == "table" and type(m.availableModels) == "table" then
+      M.models = { available = m.availableModels, current = m.currentModelId }
+    else
+      M.models = nil
+    end
     M.state = "session"
     if on_ready then on_ready(M.session_id) end
+  end)
+end
+
+--- Switch the model of the live session (ACP `session/set_model`).
+--- The agent may refuse while it is answering, or when the provider it would
+--- resolve the model against is unreachable — both arrive as `err`.
+function M.set_model(model_id, cb)
+  if not M.session_id then
+    if cb then cb(nil, { message = "no session yet" }) end
+    return
+  end
+  M.request("session/set_model", { sessionId = M.session_id, modelId = model_id }, function(res, err)
+    if not err then
+      if M.models then M.models.current = model_id end
+    end
+    if cb then cb(res, err) end
   end)
 end
 
@@ -315,6 +344,7 @@ function M.stop()
   teardown()
   M.state = "stopped"
   M.session_id = nil
+  M.models = nil
 end
 
 function M.is_running() return proc ~= nil end

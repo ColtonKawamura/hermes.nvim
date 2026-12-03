@@ -26,6 +26,7 @@ local DEFAULTS = {
     toggle = "<leader>cm",
     send_selection = "<leader>cA",
     cancel = "<leader>cC",
+    model = "<leader>cM",
   },
   commands = true,
 }
@@ -53,6 +54,7 @@ function M.setup(cfg)
   bind({ "n", "v", "i" }, cfg.keys.toggle, function() chat.toggle() end, "Hermes: toggle chat")
   bind("v", cfg.keys.send_selection, function() chat.add_selection() end, "Hermes: send selection as context")
   bind("n", cfg.keys.cancel, function() chat.cancel() end, "Hermes: stop the agent")
+  bind("n", cfg.keys.model, function() chat.choose_model() end, "Hermes: switch model")
 
   if cfg.commands == false then return end
 
@@ -96,6 +98,10 @@ function M.setup(cfg)
       row = 2, col = 2, border = "rounded", title = " transcript source (markdown) ", style = "minimal",
     })
   end, { desc = "Show the transcript's markdown source" })
+
+  vim.api.nvim_create_user_command("HermesModel", function()
+    chat.choose_model()
+  end, { desc = "Switch the model for this chat" })
 
   vim.api.nvim_create_user_command("HermesRestart", function()
     local p = chat.restart()

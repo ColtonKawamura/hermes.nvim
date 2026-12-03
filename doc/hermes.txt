@@ -8,8 +8,9 @@ CONTENTS                                                    *hermes-contents*
   3. Keys ................................................. |hermes-keys|
   4. Commands ......................................... |hermes-commands|
   5. The project the chat is in ......................... |hermes-project|
-  6. Zero dependencies ..................................... |hermes-zero|
-  7. Troubleshooting ................................ |hermes-troubleshoot|
+  6. Switching models ................................... |hermes-models|
+  7. Zero dependencies ..................................... |hermes-zero|
+  8. Troubleshooting ................................ |hermes-troubleshoot|
 
 ==============================================================================
 1. REQUIREMENTS                                         *hermes-requirements*
@@ -28,6 +29,7 @@ CONTENTS                                                    *hermes-contents*
       toggle = "<leader>cm",         -- false leaves a mapping unbound
       send_selection = "<leader>cA",
       cancel = "<leader>cC",
+      model = "<leader>cM",
     },
     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
     markers = nil,                   -- project markers; nil keeps the defaults
@@ -47,6 +49,9 @@ CONTENTS                                                    *hermes-contents*
                                                 *hermes-<leader>cC*
 `<leader>cC`      Stop the agent while it is answering.
 
+                                                *hermes-<leader>cM*
+`<leader>cM`      Pick the model for this chat.
+
 Inside the pane:
 
   `<CR>`        send the input
@@ -62,6 +67,7 @@ Inside the pane:
 :Hermes                Toggle the pane.
 :HermesSource          Show the markdown behind the rendered transcript.
 :HermesLog             The agent's stderr, for when something goes wrong.
+:HermesModel           Pick the model for this chat.
 :HermesRestart         Stop the agent; the next message starts a new chat in
                        the project of the current file.
 
@@ -81,7 +87,20 @@ editing belongs to a different project the bar adds `chat: <name>`;
 :HermesRestart starts a new chat in the current one.
 
 ==============================================================================
-6. ZERO DEPENDENCIES                                           *hermes-zero*
+6. SWITCHING MODELS                                          *hermes-models*
+
+The model list comes from the agent: `session/new` advertises the models it can
+run and which one is current. |hermes-<leader>cM| or |:HermesModel| opens them
+in a picker (the current one is ticked) and sends `session/set_model`.
+
+- The current model is shown at the top of the transcript.
+- Picking a model sends no prompt, so it costs nothing.
+- The pick is re-applied to the next chat in this Neovim session.
+- Switching is refused while the agent is answering; a failed switch shows the
+  agent's reason (an unreachable provider, a model no provider serves).
+
+==============================================================================
+7. ZERO DEPENDENCIES                                           *hermes-zero*
 
 `lua/hermes/` may `require` only its own modules, may use only Neovim's own
 runtime (`vim.*`, `vim.uv`, `vim.json`, the bundled `syntax/` files and
@@ -91,7 +110,7 @@ extmarks), and may spawn exactly one process: the configured agent command.
 headless specs.
 
 ==============================================================================
-7. TROUBLESHOOTING                                     *hermes-troubleshoot*
+8. TROUBLESHOOTING                                     *hermes-troubleshoot*
 
 "Nope, it does not start"     |:HermesLog| shows the agent's stderr, and the
                              transcript shows the error.

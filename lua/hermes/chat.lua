@@ -27,6 +27,7 @@ local S = {
   think_marks = nil,
   project = nil,        -- the project the code window is in right now
   pinned = nil,         -- { root, name } of the project the live session runs in
+  model_id = nil,       -- the model the user picked; re-applied to every new session
 }
 
 --------------------------------------------------------------------------
@@ -107,24 +108,59 @@ local function statusline_safe(s)
   return (tostring(s):gsub("%%", "%%%%"))
 end
 
+--- `llamacpp:Qwen3.6-35B-A3B` -> `Qwen3.6-35B-A3B`; the provider is noise in a
+--- bar that is ~40 cells wide, and long ids are cut with an ellipsis.
+local function short_model(id)
+  if not id or id == "" then return "" end
+  local leaf = tostring(id):gsub("^[^:]+:", "")
+  if vim.fn.strchars(leaf) > 18 then leaf = vim.fn.strcharpart(leaf, 0, 17) .. "…" end
+  return leaf
+end
+
 --- The input box's winbar: `nvim  ~/.config/nvim`, plus the project a live
 --- chat is pinned to when it differs from the file being edited.
 local function winbar_text()
   local p = S.project
   if not p then return "" end
-  local line = (" %%#HermesProjectName#%s%%* %%#HermesDim#%s%%*")
-    :format(statusline_safe(p.name), statusline_safe(project.display(p.root)))
-  if S.pinned and S.pinned.root ~= p.root then
-    line = line .. ("  %%#HermesProjectWarn#chat: %s%%*"):format(statusline_safe(S.pinned.name))
+  local width = (S.input_win and vim.api.nvim_win_is_valid(S.input_win))
+      and vim.api.nvim_win_get_width(S.input_win) or 40
+  local name = p.name
+  local path = project.display(p.root)
+  local pin = (S.pinned and S.pinned.root ~= p.root) and S.pinned.name or nil
+
+  -- The path is the first thing to go: the project name and the "this chat is
+  -- in another project" hint matter more on a 40-cell bar.
+  local with_path = (" " .. name .. " " .. path .. (pin and ("  chat: " .. pin) or "")):len() <= width
+  local line = (" %%#HermesProjectName#%s%%*"):format(statusline_safe(name))
+  if with_path then
+    line = line .. (" %%#HermesDim#%s%%*"):format(statusline_safe(path))
+  end
+  if pin then
+    line = line .. ("  %%#HermesProjectWarn#chat: %s%%*"):format(statusline_safe(pin))
   end
   return line
 end
 
---- Re-resolve the project from the code window and redraw the winbar.
+--- The transcript's header: which model will answer. It gets its own bar so
+--- the project bar stays readable in a 40-cell pane.
+local function model_bar_text()
+  local model = short_model(acp.models and acp.models.current)
+  if model == "" then return "" end
+  return (" %%#HermesModel#%s%%* "):format(statusline_safe(model))
+end
+
+--- Re-resolve the project from the code window and redraw both winbars.
 local function refresh_project()
   S.project = project_now()
+  -- build the strings outside the pcall: a broken format is a bug, not a
+  -- draw-time hiccup, and swallowing it leaves a stale winbar behind
+  local project_line = winbar_text()
+  local model_line = model_bar_text()
   if S.input_win and vim.api.nvim_win_is_valid(S.input_win) then
-    pcall(function() vim.wo[S.input_win].winbar = winbar_text() end)
+    pcall(function() vim.wo[S.input_win].winbar = project_line end)
+  end
+  if S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
+    pcall(function() vim.wo[S.chat_win].winbar = model_line end)
   end
 end
 
@@ -362,6 +398,25 @@ local function clear_input()
   vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, {})
 end
 
+--- Run `fn` with the model the user picked earlier in this Neovim session
+--- applied to the (new) session first.
+local function with_model(fn)
+  local wanted = S.model_id
+  if not wanted or (acp.models and acp.models.current == wanted) then
+    fn()
+    return
+  end
+  acp.set_model(wanted, function(_, err)
+    if err then
+      push("")
+      push(("_could not switch to %s: %s_"):format(wanted, tostring(err.message or "error")))
+      schedule_render(0)
+    end
+    refresh_project()
+    fn()
+  end)
+end
+
 --- Send whatever is in the input box to the agent.
 function M.send()
   if S.busy then
@@ -411,7 +466,7 @@ function M.send()
     push("_starting agent in **" .. S.pinned.name .. "** (" .. project.display(S.pinned.root) .. ")…_")
     schedule_render(0)
     acp.start({ cwd = S.pinned.root }, function()
-      dispatch()
+      with_model(dispatch)
     end, function(msg)
       S.busy = false
       push("")
@@ -438,6 +493,62 @@ function M.restart()
   project.clear_cache()
   refresh_project()
   return S.project
+end
+
+--- Pick the model for this chat (ACP `session/set_model`).
+--- Opens the agent first when there is no session yet: the model list comes
+--- from `session/new`, and no prompt is sent, so this costs no tokens.
+function M.choose_model()
+  if S.busy then
+    vim.notify("hermes: still working — wait or <C-c> before switching models", vim.log.levels.WARN)
+    return
+  end
+
+  local function pick()
+    local state = acp.models
+    local models = (state and state.available) or {}
+    if #models == 0 then
+      vim.notify("hermes: the agent reported no models", vim.log.levels.WARN)
+      return
+    end
+    table.sort(models, function(a, b)
+      return tostring(a.name or a.modelId) < tostring(b.name or b.modelId)
+    end)
+    local current = state.current
+    vim.ui.select(models, {
+      prompt = "Model",
+      format_item = function(m)
+        local label = tostring(m.name or m.modelId)
+        if m.modelId == current then label = label .. "  ✓" end
+        return label
+      end,
+    }, function(choice)
+      if not choice then return end
+      acp.set_model(choice.modelId, function(_, err)
+        if err then
+          local detail = type(err.data) == "table" and err.data.details or nil
+          vim.notify("hermes: model switch failed: " .. tostring(err.message or "error")
+            .. (detail and (" (" .. tostring(detail) .. ")") or ""), vim.log.levels.ERROR)
+          return
+        end
+        S.model_id = choice.modelId
+        refresh_project()
+        vim.notify("hermes: model " .. tostring(choice.name or choice.modelId), vim.log.levels.INFO)
+      end)
+    end)
+  end
+
+  if acp.state == "session" then
+    pick()
+    return
+  end
+
+  S.project = project_now()
+  S.pinned = { root = S.project.root, name = S.project.name }
+  refresh_project()
+  acp.start({ cwd = S.pinned.root }, pick, function(msg)
+    vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
+  end)
 end
 
 --- Put a visual selection (or the whole buffer) into the input box as context.

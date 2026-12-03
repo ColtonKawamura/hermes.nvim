@@ -56,7 +56,8 @@ check("open: project resolved from the file",
 
 local winbar = chat.state.input_win and vim.wo[chat.state.input_win].winbar or ""
 check("winbar: names the project", winbar:find("theproject", 1, true) ~= nil, winbar)
-check("winbar: shows the path", winbar:find(proj, 1, true) ~= nil, winbar)
+-- a long path is dropped on a narrow bar; no pinned chat exists yet
+check("winbar: no pin hint before a session", winbar:find("chat:", 1, true) == nil, winbar)
 
 -- switching files in the code window follows the project
 local proj2 = tmp .. "/otherproject"

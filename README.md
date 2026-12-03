@@ -70,9 +70,11 @@ require("hermes").setup({
 | `<leader>cm` | toggle the pane (cursor lands in the input box) |
 | `<leader>cA` | visual: put the selection in the input as context |
 | `<leader>cC` | stop the agent mid-answer |
+| `<leader>cM` | pick the model for this chat |
 | `:Hermes` | toggle the pane |
 | `:HermesSource` | show the markdown behind the rendered transcript |
 | `:HermesLog` | the agent's stderr, for when something goes wrong |
+| `:HermesModel` | switch the model for this chat |
 | `:HermesRestart` | stop the agent; the next message starts a new chat |
 
 In the pane: `<CR>` sends, `<S-CR>`/`<C-j>` inserts a newline, `<Tab>` cycles
@@ -90,6 +92,22 @@ against), and shows it above the input box.
 A chat in progress stays in the project it started in; when you edit a file from
 another project the bar adds `chat: <name>`. `:HermesRestart` starts a new chat
 in whatever project you are in now.
+
+## Switching models
+
+The model list comes from the agent, not from this plugin: `session/new`
+advertises every model the agent can run (with the provider that serves it) and
+which one is current. `<leader>cM` / `:HermesModel` opens that list in a picker
+with the current model ticked, and the pick goes back as `session/set_model`.
+
+- The current model is shown at the top of the transcript.
+- The pick applies to the live chat and costs nothing — no prompt is sent, so
+  no tokens are spent.
+- It is re-applied when you start a new chat in the same Neovim session
+  (`:HermesRestart`), so a switch is not undone by a restart.
+- A switch is refused while the agent is answering, and fails with the agent's
+  own reason when the provider it would resolve the model against is
+  unreachable (no credentials, endpoint down).
 
 ## Agent integration
 

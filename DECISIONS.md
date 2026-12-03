@@ -2,6 +2,30 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D10 — Models come from the agent, switched over ACP
+
+**Decision:** the pane lists whatever `session/new` advertises
+(`availableModels` + `currentModelId`) in a picker and switches with
+`session/set_model`. The current model rides on the right of the input winbar;
+the user's pick is stored in `state.model_id` and re-applied to the next
+session.
+**Why:** the agent already knows which providers have credentials, which model
+ids resolve, and what the endpoint serves — a client-side list would drift from
+that within a day, and a hard-coded one would be wrong on every other machine.
+`set_session_model` is part of the ACP surface the agent implements, so the
+pane stays model-agnostic (any ACP agent that supports it gets the picker for
+free; one that does not reports no models, and the pane says so).
+**Cost / boundary:** a switch is refused mid-turn (it would strand the running
+turn), and the agent probes the provider when resolving a model, so an
+unreachable endpoint makes the switch fail — the pane shows the agent's reason
+(`error.data.details`) instead of pretending it worked. Listing the models
+requires a session, so an explicit `<leader>cM` may start the agent; no prompt
+is sent and no tokens are spent.
+**Rejected:** a `setup({ models = { … } })` list (stale, machine-specific, one
+more thing to maintain); the agent's `/model` slash command (it appends to the
+transcript as chat text and cannot mark the current model); restarting the
+session to change models (loses the conversation).
+
 ## D9 — Ship as a standalone plugin, configured only through `setup()`
 
 **Decision:** the pane lives in its own repository (`hermes.nvim`) with the
