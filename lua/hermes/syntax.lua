@@ -65,6 +65,19 @@ local function scratch_for(name)
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   vim.bo[buf].filetype = name == "sh" and "sh" or name
+
+  -- Load this buffer's syntax file directly. Setting 'filetype' is supposed to
+  -- do it, but the Syntax autocommand only exists after `:syntax on`, which a
+  -- treesitter-only config never runs — and an unrelated FileType autocommand
+  -- can leave b:current_syntax unset. Without this, synID() answers 0 and every
+  -- fenced block in the pane is plain text. This is what `:setlocal syntax=`
+  -- does, scoped to the scratch buffer: the user's global setting is untouched.
+  if vim.b[buf].current_syntax ~= name then
+    vim.api.nvim_buf_call(buf, function()
+      pcall(vim.cmd, "silent! runtime! syntax/" .. name .. ".vim")
+    end)
+  end
+
   buf_cache[name] = buf
   return buf
 end

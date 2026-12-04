@@ -2,6 +2,29 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D11 — A code block loads its syntax file itself
+
+**Decision:** `syntax.scratch_for()` sources `$VIMRUNTIME/syntax/<lang>.vim`
+into the scratch buffer (`:runtime!`, equivalent to `:setlocal syntax=`) whenever
+`b:current_syntax` is not already the language. Setting `'filetype'` — what the
+module did before — is not enough on its own.
+**Why:** the Syntax autocommand that turns `'filetype'` into a loaded syntax file
+only exists after `:syntax on`. A treesitter-only config never runs it, so
+`synID()` answered 0 and every fenced block in the pane rendered as plain text;
+in a config that *does* enable syntax, an unrelated `FileType` autocommand could
+still leave `b:current_syntax` unset. Sourcing the file is scoped to the scratch
+buffer and leaves the user's global `'syntax'` setting alone — no `:syntax on`
+is forced on anyone.
+**Rejected:** calling `:syntax enable` once at pane open (a global side effect on
+the user's editor, and it still leaves the FileType path to chance); switching
+code blocks to treesitter (the zero-dependency rule allows only parsers Neovim
+ships, and Julia's is not among them); shipping a Lua highlighter for each
+language (the whole point of `syntax.lua` is to use Vim's 778 bundled files).
+**Verified by:** `tests/syntax_spec.lua` — runs with `syntax` off and asserts the
+scratch buffer ends up with `b:current_syntax` set; it fails on the old code
+(3 of 25 checks) and passes now. Colours themselves are only visible in a real
+terminal, since `synID()` needs a window.
+
 ## D10 — Models come from the agent, switched over ACP
 
 **Decision:** the pane lists whatever `session/new` advertises
