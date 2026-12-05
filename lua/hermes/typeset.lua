@@ -78,7 +78,9 @@ local function document(tex, display, fg)
   local body = display and ("\\[ " .. flat .. " \\]") or ("$" .. flat .. "$")
   return table.concat({
     "\\documentclass[preview,border=2pt,varwidth,12pt]{standalone}",
-    "\\usepackage{amsmath,amssymb,xcolor}",
+    -- packages: amsmath/amssymb for symbols, mathrsfs for \mathscr, bm for
+    -- \bm, mathtools for extended environments. Tectonic fetches them on first use.
+    "\\usepackage{amsmath,amssymb,xcolor,mathrsfs,bm,mathtools}",
     "\\begin{document}\\color[HTML]{" .. hex(fg) .. "}" .. body .. "\\end{document}",
     "",
   }, "\n")
@@ -123,7 +125,7 @@ function M.request(tex, display)
   if not f then return finish(key, false) end
   f:write(document(tex, display, fg))
   f:close()
-  run({ S.tectonic, "-Z", "continue-on-errors", "--outdir", dir, base .. ".tex" }, function(res)
+  run({ S.tectonic, "--outdir", dir, base .. ".tex" }, function(res)
     local pdf = base .. ".pdf"
     if res.code ~= 0 or not vim.uv.fs_stat(pdf) then return finish(key, false) end
     local pt_w = M.dims(pdf)

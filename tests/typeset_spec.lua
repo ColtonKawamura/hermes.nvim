@@ -46,6 +46,14 @@ check("image highlight spans present", imgs > 0)
 check("unsafe TeX is refused", not typeset.safe("\\input{/etc/passwd}"))
 check("safe TeX is accepted", typeset.safe("\\frac{a}{b}"))
 
+-- A formula TeX cannot compile must fall back to text, never to a wrong image.
+ready = false
+local bad = { "$$", "\\notacommand{x}", "$$" }
+render.to_display(bad, { width = 60 })
+vim.wait(60000, function() return ready end, 50)
+local broken = render.to_display(bad, { width = 60 })
+check("broken TeX: no placeholder cells", not table.concat(broken.lines, "\n"):find(PH, 1, true))
+
 vim.fn.delete(cache, "rf")
 if #failures == 0 then
   out[#out + 1] = ("OK: %d checks passed"):format(checks)
