@@ -46,6 +46,7 @@ boxed tag nonumber displaystyle textstyle scriptstyle scriptscriptstyle
 quad qquad enspace thinspace medspace thickspace negthinspace not
 ldots cdots vdots ddots dots dotsc dotsb dotsm
 phantom vphantom hphantom smash substack begin end
+top bot Pr bmod pmod leqslant geqslant triangleq approxeq ncong
 ]]
 
 -- Control symbols: a backslash followed by one of these (no letters).
