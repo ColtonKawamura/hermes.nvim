@@ -39,9 +39,9 @@ done
 # 2. no subprocesses other than the one agent spawn in acp.lua
 for f in $files; do
   base=$(basename "$f")
-  if [ "$base" != "acp.lua" ]; then
+  if [ "$base" != "acp.lua" ] && [ "$base" != "typeset.lua" ]; then
     if sed 's/--.*$//' "$f" | grep -qE 'uv\.spawn|jobstart|termopen|system\(|io\.popen|os\.execute'; then
-      say_fail "$base: spawns a process (only acp.lua may)"
+      say_fail "$base: spawns a process (only acp.lua and typeset.lua may)"
     fi
   fi
 done

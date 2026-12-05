@@ -13,7 +13,9 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
 | `render.lua` | markdown source → **display lines** + highlight spans (headings, emphasis, lists, quotes, rules, code frames, math) |
 | `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
-| `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine) |
+| `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
+| `typeset.lua` | LaTeX → tectonic → sips → PNG cache; draws via Kitty placeholders (D12) |
+| `placeholders.lua` | the 297 row/column diacritics of the Kitty placeholder protocol (data) |
 
 ## Data flow
 

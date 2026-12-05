@@ -31,6 +31,9 @@ local DEFAULTS = {
     model = "<leader>cm",
   },
   commands = true,
+  -- LaTeX math as typeset images. On by default; needs `tectonic` and macOS
+  -- `sips`. When either is missing, or this is false, the Unicode layout is shown.
+  typeset = { enabled = true },
 }
 
 function M.setup(cfg)
@@ -40,6 +43,7 @@ function M.setup(cfg)
   local keys = vim.tbl_extend("force", DEFAULTS.keys, cfg.keys or {})
   cfg = vim.tbl_extend("force", DEFAULTS, cfg)
   cfg.keys = keys
+  require("hermes.typeset").setup(cfg.typeset)
 
   local ok, chat = pcall(require, "hermes.chat")
   if not ok then

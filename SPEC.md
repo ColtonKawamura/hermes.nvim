@@ -14,7 +14,8 @@ Checked by `scripts/check-zero-deps.sh`.
 The pane may spawn exactly one process: the configured agent command
 (`hermes acp` by default). No `utftex`, no `curl`, no `node`, no helper
 binaries. Math is laid out in Lua; code highlighting comes from Neovim's own
-`syntax/` files.
+`syntax/` files. Exception (D12): `typeset.lua` may also run `tectonic` and
+`sips` to render LaTeX math as images; nothing else is spawned.
 
 ## R3 — The pane
 
@@ -53,7 +54,12 @@ requested and supported. A block that is still streaming is drawn unclosed.
 - `$inline$` renders in place as Unicode super/subscripts; `$$display$$`
   renders as a 2D block. The LaTeX source is never shown.
 - Fractions stack, radicals draw, sums and integrals carry limits.
-- Pure Lua: no utftex, no MathJax, no image protocol.
+- Typeset images (on by default, `setup({ typeset = { enabled = false } })`
+  turns them off): math is compiled by `tectonic` and rasterised by macOS
+  `sips`, then drawn with Kitty Unicode placeholders. The Unicode layout above
+  is the fallback while an image compiles and whenever the tools are missing.
+- Source is refused (shown as text) if it contains TeX that can read or write
+  files or run commands (`\input`, `\write`, `\openout`, …).
 
 ## R8 — Agent integration
 

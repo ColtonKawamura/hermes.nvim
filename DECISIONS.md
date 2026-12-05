@@ -2,6 +2,26 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D12 — Typeset LaTeX math as images, on by default (supersedes the zero-spawn part of R2/R7)
+
+**Decision:** display and inline math are compiled by `tectonic` to PDF, rasterised
+by macOS `sips` to PNG, cached on disk, and drawn with Kitty Unicode placeholders
+(`typeset.lua`, `placeholders.lua`). On by default; `typeset = { enabled = false }`
+turns it off. The Unicode layout (`latex.lua`) remains the fallback while an
+image compiles and whenever the tools are missing.
+**Why:** Colton, 2026-12-05, approved after the Unicode layout was shown not to be
+real LaTeX: "I need full latex rendering in the nvim chat window." He chose typeset
+images over widening the text layout (option A).
+**Cost / boundary:** this breaks the zero-spawn rule for two external programs, which
+`check-zero-deps.sh` now allows in `typeset.lua` only. Source containing file or
+shell TeX primitives is refused. Only the two programs are started.
+**Rejected:** widening `latex.lua` further (still text art); `magick` + `gs` (not
+installable from the hermes account, and heavier); a browser preview (D11 of the
+config).
+**Verified:** headless `tests/typeset_spec.lua`; a real pty pane emitting
+transmit + placement sequences for display and inline math, sized to one row.
+Not yet verified by eye in Ghostty.
+
 ## D11 — A code block loads its syntax file itself
 
 **Decision:** `syntax.scratch_for()` sources `$VIMRUNTIME/syntax/<lang>.vim`

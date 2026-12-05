@@ -680,6 +680,8 @@ function M.setup(cfg)
   cfg = cfg or {}
   render.define_highlights()
   ensure_buffers()
+  -- a finished math image repaints the transcript (debounced like streaming)
+  require("hermes.typeset").set_on_ready(function() schedule_render(0) end)
 
   acp.on_update(handle_update)
   acp.on_exit(function()

@@ -109,6 +109,15 @@ end
 local STYLE_GROUP = { bold = "HermesBold", italic = "HermesItalic", strike = "HermesStrike" }
 
 local function inline_math(src)
+  local typeset = require("hermes.typeset")
+  local img = typeset.lookup(src, false)
+  if img then
+    -- one row, so the formula sits in the text line like a glyph run
+    local _, cols = typeset.grid(img, 1, 60)
+    local cells, group = typeset.cells(img, 1, cols)
+    return cells[1], group
+  end
+  typeset.request(src, false)
   if ok_latex and latex and latex.inline then
     local ok, r = pcall(latex.inline, src)
     if ok and type(r) == "string" and r ~= "" then return r end
@@ -149,10 +158,10 @@ local function inline_into(line, out, spans, base)
       out[#out + 1] = " ↗"
       n = n + #" ↗"
     elseif tok.kind == "math" then
-      local rendered = inline_math(line:sub(tok.cs, tok.ce))
+      local rendered, group = inline_math(line:sub(tok.cs, tok.ce))
       out[#out + 1] = rendered
       n = n + #rendered
-      spans[#spans + 1] = { s = start, e = n, g = "HermesMath" }
+      spans[#spans + 1] = { s = start, e = n, g = group or "HermesMath" }
     end
     plain_start = tok.e + 1
     i = tok.e + 1
@@ -278,13 +287,28 @@ function M.to_display(src, opts)
         i = (j <= #src) and (j + 1) or (#src + 1)
       end
       local art
-      if ok_latex and latex and latex.render then
-        local ok, r = pcall(latex.render, src_math, { display = true })
-        if ok and type(r) == "table" and r.lines and #r.lines > 0 then art = r.lines end
+      local typeset = require("hermes.typeset")
+      local img = typeset.lookup(src_math, true)
+      if img then
+        local rows, cols = typeset.grid(img, typeset.natural_rows(img), (opts.width or 60) - 4)
+        local cells, group = typeset.cells(img, rows, cols)
+        for _, c in ipairs(cells) do
+          lines[#lines + 1] = "  " .. c
+          ops[#ops + 1] = { row = #lines - 1, s = 0, e = #lines[#lines], g = group }
+        end
+        art = nil
+      else
+        typeset.request(src_math, true)
       end
-      if not art then art = { trim(src_math) } end
-      for _, a in ipairs(art) do
-        emit(a == "" and "" or ("  " .. a), "HermesMath")
+      if not img then
+        if ok_latex and latex and latex.render then
+          local ok, r = pcall(latex.render, src_math, { display = true })
+          if ok and type(r) == "table" and r.lines and #r.lines > 0 then art = r.lines end
+        end
+        if not art then art = { trim(src_math) } end
+        for _, a in ipairs(art) do
+          emit(a == "" and "" or ("  " .. a), "HermesMath")
+        end
       end
 
     elseif line:match("^%s*#+%s") then
