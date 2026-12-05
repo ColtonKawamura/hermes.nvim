@@ -31,9 +31,10 @@ local DEFAULTS = {
     model = "<leader>cm",
   },
   commands = true,
-  -- LaTeX math as typeset images. On by default; needs `tectonic` and macOS
-  -- `sips`. When either is missing, or this is false, the Unicode layout is shown.
-  typeset = { enabled = true },
+  -- LaTeX math as typeset images. Off by default: it runs tectonic, and is only
+  -- enabled once the TeX allowlist and sandbox are in place (D12). Needs
+  -- `tectonic` and macOS `sandbox-exec` and `sips`.
+  typeset = { enabled = false },
 }
 
 function M.setup(cfg)

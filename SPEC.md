@@ -14,8 +14,9 @@ Checked by `scripts/check-zero-deps.sh`.
 The pane may spawn exactly one process: the configured agent command
 (`hermes acp` by default). No `utftex`, no `curl`, no `node`, no helper
 binaries. Math is laid out in Lua; code highlighting comes from Neovim's own
-`syntax/` files. Exception (D12): `typeset.lua` may also run `tectonic` and
-`sips` to render LaTeX math as images; nothing else is spawned.
+`syntax/` files. Exception (D12): `typeset.lua` may also run `tectonic` (inside
+`sandbox-exec`, see R7) and `sips` to render LaTeX math as images; nothing else
+is spawned.
 
 ## R3 — The pane
 
@@ -54,12 +55,18 @@ requested and supported. A block that is still streaming is drawn unclosed.
 - `$inline$` renders in place as Unicode super/subscripts; `$$display$$`
   renders as a 2D block. The LaTeX source is never shown.
 - Fractions stack, radicals draw, sums and integrals carry limits.
-- Typeset images (on by default, `setup({ typeset = { enabled = false } })`
-  turns them off): math is compiled by `tectonic` and rasterised by macOS
-  `sips`, then drawn with Kitty Unicode placeholders. The Unicode layout above
-  is the fallback while an image compiles and whenever the tools are missing.
-- Source is refused (shown as text) if it contains TeX that can read or write
-  files or run commands (`\input`, `\write`, `\openout`, …).
+- Typeset images (opt-in: `setup({ typeset = { enabled = true } })`; off by
+  default): math is compiled by `tectonic`, rasterised by macOS `sips`, and drawn
+  with Kitty Unicode placeholders. The Unicode layout above is the fallback
+  while an image compiles, when the source is refused, when compilation fails,
+  and whenever the tools are missing.
+- Only allowlisted math reaches tectonic (`texallow.lua`). Refused: `^^`, `$`,
+  `%`, `#`, `\csname`, and any command, control symbol or environment not on the
+  list.
+- tectonic runs under `sandbox-exec` (`typeset.profile`): it writes only the
+  cache folder, tectonic's cache and temp, and reads only its binary, its cache
+  and the cache folder. Without `sandbox-exec`, typesetting is unavailable.
+- Images are sent inline (`t=d`), never by file path.
 
 ## R8 — Agent integration
 

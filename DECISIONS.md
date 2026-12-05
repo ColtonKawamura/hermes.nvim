@@ -2,25 +2,48 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
-## D12 — Typeset LaTeX math as images, on by default (supersedes the zero-spawn part of R2/R7)
+## D12 — Typeset LaTeX math as images, opt-in, allowlisted and sandboxed (supersedes the zero-spawn part of R2/R7)
 
-**Decision:** display and inline math are compiled by `tectonic` to PDF, rasterised
-by macOS `sips` to PNG, cached on disk, and drawn with Kitty Unicode placeholders
-(`typeset.lua`, `placeholders.lua`). On by default; `typeset = { enabled = false }`
-turns it off. The Unicode layout (`latex.lua`) remains the fallback while an
-image compiles and whenever the tools are missing.
+**Decision:** display and inline math can be compiled by `tectonic` to PDF,
+rasterised by macOS `sips` to PNG, cached on disk, and drawn with Kitty Unicode
+placeholders (`typeset.lua`, `placeholders.lua`). Opt-in:
+`typeset = { enabled = true }`, default off. Three guards sit in front of
+tectonic, all required:
+1. **Allowlist** (`texallow.lua`): only listed math commands, environments and
+   control symbols pass. `^^`, `$`, `%`, `#` are refused outright.
+2. **Sandbox** (`typeset.profile`): `sandbox-exec` denies all writes except the
+   cache folder, tectonic's cache and temp, and denies reads under the home
+   folder except the tectonic binary, its cache and the cache folder. Without
+   `sandbox-exec`, typesetting is unavailable.
+3. **Inline data** (`t=d`): PNG bytes are sent in the escape, so the terminal
+   never opens a file by path.
+The Unicode layout (`latex.lua`) remains the fallback: while an image compiles,
+when the source is refused, when compilation fails, and when the tools are
+missing.
 **Why:** Colton, 2026-12-05, approved after the Unicode layout was shown not to be
 real LaTeX: "I need full latex rendering in the nvim chat window." He chose typeset
-images over widening the text layout (option A).
-**Cost / boundary:** this breaks the zero-spawn rule for two external programs, which
-`check-zero-deps.sh` now allows in `typeset.lua` only. Source containing file or
-shell TeX primitives is refused. Only the two programs are started.
-**Rejected:** widening `latex.lua` further (still text art); `magick` + `gs` (not
-installable from the hermes account, and heavier); a browser preview (D11 of the
-config).
-**Verified:** headless `tests/typeset_spec.lua`; a real pty pane emitting
-transmit + placement sequences for display and inline math, sized to one row.
-Not yet verified by eye in Ghostty.
+images over widening the text layout (option A). On 2026-12-05 the first version
+was found unsafe, and he chose option A again to turn it off until fixed.
+**What was wrong:** the first version used a deny-list of TeX primitives and ran
+tectonic without a sandbox. Verified: `\i^^6eput{...}` passed the deny-list and
+tectonic read the file; tectonic wrote files at absolute paths; `--untrusted` did
+not stop either. Shell escape was blocked.
+**Cost / boundary:** this breaks the zero-spawn rule for two external programs,
+which `check-zero-deps.sh` allows in `typeset.lua` only. The allowlist can refuse
+valid formulas that use a command not on the list; add the command to
+`texallow.lua` to allow it.
+**Rejected:** a deny-list (bypassable, see above); widening `latex.lua` further
+(still text art); `magick` + `gs` (not installable from the hermes account, and
+heavier); a browser preview (D11 of the config); `tectonic --untrusted` alone (it
+does not stop reads or writes).
+**Verified (headless, `tests/typeset_spec.lua`, 34 checks):** allowlist accepts
+and refuses the expected cases; unsandboxed controls show the probes work, and
+the sandbox blocks the read and the write; a valid formula compiles and is sent
+inline as a valid PNG; a TeX error falls back to text. **Verified in a pty** with
+the real pane: display and inline images are sent as `t=d` in chunks, and both
+reassemble to valid PNGs. **Not verified:** the image appearance in Ghostty by
+eye; the sandbox on other macOS versions; `sandbox-exec` is deprecated by Apple
+but still shipped on macOS 26.
 
 ## D11 — A code block loads its syntax file itself
 

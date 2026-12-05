@@ -14,7 +14,8 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `render.lua` | markdown source → **display lines** + highlight spans (headings, emphasis, lists, quotes, rules, code frames, math) |
 | `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
-| `typeset.lua` | LaTeX → tectonic → sips → PNG cache; draws via Kitty placeholders (D12) |
+| `typeset.lua` | LaTeX → allowlist → sandboxed tectonic → sips → PNG cache; sent inline (t=d) with Kitty placeholders (D12) |
+| `texallow.lua` | the TeX allowlist: the only math source that reaches tectonic (D12) |
 | `placeholders.lua` | the 297 row/column diacritics of the Kitty placeholder protocol (data) |
 
 ## Data flow
