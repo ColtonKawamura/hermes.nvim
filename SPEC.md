@@ -37,7 +37,8 @@ The pane shows the rendered result, never the markdown source. Source text
 lives in a hidden buffer; the visible buffer holds display text with highlight
 spans, so what is drawn is exactly what is in the buffer. At minimum: headings
 (with a rule under levels 1–2), bold, italic, strikethrough, inline code, links
-(label only, with a `↗` marker), bullet and numbered lists, block quotes,
+(label only, with a `↗` marker; a link to a real file is openable, R13), bullet
+and numbered lists, block quotes,
 horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
 
 ## R6 — Code blocks
@@ -84,3 +85,19 @@ appear in the code.
 The plugin must not change any mapping or option the user did not configure,
 must not slow startup measurably, and must not spawn the agent until the first
 message is sent.
+
+## R13 — File links
+
+- A reference in the transcript is openable when it resolves to a real file:
+  a tool call's declared location (`tool_call.locations`), a markdown link
+  whose target is a file path or a `file://` URI, or a path-shaped token in the
+  text that exists under the chat's project root. Anything else stays plain
+  text; no URL is opened.
+- `<C-l>` on the transcript opens the file under the cursor in the code
+  window, at its line when the reference carried one. The pane stays open.
+- The key is configured through `setup()`; `false` leaves it unbound. It is
+  buffer-local to the transcript and takes no global mapping. Off a link, the
+  key runs the mapping it had before the pane (a user's global mapping, else
+  Neovim's default: redraw, clear hlsearch).
+- Only an openable reference is drawn underlined; a target that does not
+  resolve stays plain text.

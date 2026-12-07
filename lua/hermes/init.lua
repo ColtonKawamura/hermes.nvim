@@ -13,6 +13,7 @@
 --       toggle = "<leader>cm",
 --       send_selection = "<leader>cA",
 --       cancel = "<leader>cC",
+--       open_link = "<C-l>",           -- transcript: open the file link under the cursor
 --     },
 --     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
 --     markers = nil,                   -- project markers; nil keeps the defaults
@@ -26,6 +27,8 @@ local DEFAULTS = {
     toggle = "<leader>cm",
     send_selection = "<leader>cA",
     cancel = "<leader>cC",
+    -- buffer-local on the transcript; not a global mapping
+    open_link = "<C-l>",
   },
   commands = true,
 }

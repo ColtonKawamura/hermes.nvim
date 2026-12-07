@@ -22,6 +22,8 @@ local S = {
   input_win = nil,
   code_win = nil,       -- the window to return to
   tool_rows = {},       -- toolCallId -> 0-based row of its status line
+  line_links = {},      -- 1-based source row -> { path, line } for a tool line
+  links = {},           -- last paint's display links: { row, s, e, path, line }
   current_block = nil,  -- "user" | "assistant"
   render_timer = nil,
   think_marks = nil,
@@ -37,6 +39,15 @@ local function slice(t, first, last)
   local out = {}
   for i = first, math.min(last, #t) do out[#out + 1] = t[i] end
   return out
+end
+
+--- A path the agent sent is relative to the session's cwd, not Neovim's.
+--- A leading ~ is the user's home, never a directory under the project.
+local function resolve_path(p)
+  if not p then return nil end
+  if p:sub(1, 1) == "/" then return p end
+  if p:sub(1, 1) == "~" then return vim.fn.fnamemodify(p, ":p") end
+  return (acp.cwd or vim.fn.getcwd()) .. "/" .. p
 end
 
 local function at_bottom(win)
@@ -86,7 +97,11 @@ local function schedule_render(delay)
         and vim.api.nvim_win_get_width(S.chat_win) or 60
     local stick = at_bottom(S.chat_win)
     local src = vim.api.nvim_buf_get_lines(S.src_buf, 0, -1, false)
-    render.paint(src, S.chat_buf, { width = width, busy = S.busy })
+    -- Relative paths in the transcript mean "relative to the chat's project".
+    local cwd = (S.pinned and S.pinned.root) or (S.project and S.project.root) or nil
+    S.links = render.paint(src, S.chat_buf, {
+      width = width, busy = S.busy, cwd = cwd, line_links = S.line_links,
+    })
     if stick then scroll_to_bottom(S.chat_win, true) end
   end))
 end
@@ -141,6 +156,8 @@ end
 local function ensure_buffers()
   -- the transcript is markdown held in a hidden buffer ...
   if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then
+    -- a new transcript: rows from the previous one mean nothing here
+    S.tool_rows, S.line_links, S.links = {}, {}, {}
     S.src_buf = vim.api.nvim_create_buf(false, true)
     vim.bo[S.src_buf].bufhidden = "hide"
     vim.bo[S.src_buf].swapfile = false
@@ -256,6 +273,83 @@ function M.toggle(opts)
   if S.open then M.close() else M.open(opts) end
 end
 
+--- What Neovim's default CTRL-L mapping does. Used only when no global
+--- mapping for the key exists at all.
+local function native_ctrl_l()
+  pcall(vim.cmd, "nohlsearch")
+  pcall(vim.cmd, "diffupdate")
+  pcall(vim.api.nvim_feedkeys, "\x0c", "nx", false)
+end
+
+--- The global mapping a key had before the pane took it over, if any.
+local function global_mapping(lhs)
+  for _, m in ipairs(vim.api.nvim_get_keymap("n")) do
+    if m.lhs:lower() == lhs:lower() then return m end
+  end
+end
+
+--- Run that mapping off a link, so the pane never swallows a key the user
+--- configured. A Lua callback is called; a string rhs is replayed with remap
+--- (which also replays Neovim's own default CTRL-L mapping).
+local function run_mapping(m)
+  if not m then return false end
+  if type(m.callback) == "function" then
+    pcall(m.callback)
+    return true
+  end
+  if m.rhs and m.rhs ~= "" then
+    vim.api.nvim_feedkeys(
+      vim.api.nvim_replace_termcodes(m.rhs, true, false, true), "mx", false)
+    return true
+  end
+  return false
+end
+
+--- The link under the cursor in the transcript window (display row + byte col).
+local function link_at_cursor()
+  local c = vim.api.nvim_win_get_cursor(0) -- { 1-based row, 0-based col }
+  local row, col = c[1] - 1, c[2]
+  for _, l in ipairs(S.links or {}) do
+    if l.row == row and col >= l.s and col < l.e then return l end
+  end
+end
+
+--- Open the file link under the cursor in the code window, at its line when
+--- the target carried one. The pane stays open.
+--- Returns false only when the cursor is not on a link, so the caller can let
+--- the key fall through to its native meaning.
+function M.open_link()
+  local hit = link_at_cursor()
+  if not hit then return false end
+  if vim.fn.filereadable(hit.path) ~= 1 then
+    vim.notify(("hermes: %s is no longer there"):format(hit.path), vim.log.levels.WARN)
+    return true
+  end
+
+  local win = (S.code_win and vim.api.nvim_win_is_valid(S.code_win)) and S.code_win or nil
+  if win then
+    vim.api.nvim_set_current_win(win)
+  else
+    -- the code window was closed since the pane opened: give it a new one
+    vim.cmd("leftabove vsplit")
+    S.code_win = vim.api.nvim_get_current_win()
+  end
+
+  -- `hide`: an unsaved buffer in the code window must not block the jump.
+  local ok, err = pcall(vim.cmd, "hide edit " .. vim.fn.fnameescape(hit.path))
+  if not ok then
+    vim.notify(("hermes: could not open %s: %s"):format(hit.path, tostring(err)),
+      vim.log.levels.ERROR)
+    return false
+  end
+  if hit.line and hit.line > 0 then
+    local last = vim.api.nvim_buf_line_count(0)
+    pcall(vim.api.nvim_win_set_cursor, 0, { math.max(1, math.min(hit.line, last)), 0 })
+    pcall(vim.cmd, "normal! zz")
+  end
+  return true
+end
+
 --- Cycle focus: input -> transcript -> code window -> input.
 function M.bounce()
   local cur = vim.api.nvim_get_current_win()
@@ -296,8 +390,11 @@ end
 local TOOL_PREFIX = "▸ "
 
 local function add_tool_line(id, text)
-  local row = vim.api.nvim_buf_line_count(S.src_buf) - 1
+  -- push() appends after the last line: the new line's index is the count
+  -- before the push, and a trailing line keeps streamed text off the tool line.
+  local row = vim.api.nvim_buf_line_count(S.src_buf)
   push(TOOL_PREFIX .. text)
+  push("")
   if id then S.tool_rows[id] = row end
   return row
 end
@@ -311,6 +408,17 @@ end
 --------------------------------------------------------------------------
 -- ACP events
 --------------------------------------------------------------------------
+
+--- The first file a tool call declared (ACP `locations`), made absolute.
+--- ACP's line is used as 1-based (Hermes sends read_file's 1-based offset);
+--- a non-integer or 0 means "no line".
+local function tool_location(u)
+  local loc = type(u.locations) == "table" and u.locations[1] or nil
+  if type(loc) ~= "table" or type(loc.path) ~= "string" or loc.path == "" then return nil end
+  local line = tonumber(loc.line)
+  if line and (line < 1 or line % 1 ~= 0) then line = nil end
+  return { path = resolve_path(loc.path), line = line }
+end
 
 local function handle_update(u)
   local kind = u.sessionUpdate or ""
@@ -329,7 +437,9 @@ local function handle_update(u)
     local title = u.title or u.kind or "tool"
     local status = u.status or "pending"
     local mark = (status == "completed" and "✓") or (status == "failed" and "✗") or "…"
-    add_tool_line(id, ("%s %s"):format(mark, title))
+    local row = add_tool_line(id, ("%s %s"):format(mark, title))
+    -- unconditional: a locationless call at a reused row clears the old target
+    S.line_links[row + 1] = tool_location(u)
     schedule_render()
 
   elseif kind == "tool_call_update" then
@@ -342,6 +452,9 @@ local function handle_update(u)
       local line = vim.api.nvim_buf_get_lines(S.src_buf, row, row + 1, false)[1] or ""
       local body = u.title or line:gsub("^" .. TOOL_PREFIX .. "%S+ ", "")
       update_tool_line(id, ("%s %s"):format(mark, body))
+      -- an update without locations keeps the start's target; an explicit
+      -- (possibly empty) collection replaces it
+      if u.locations ~= nil then S.line_links[row + 1] = tool_location(u) end
       schedule_render()
     end
   end
@@ -482,12 +595,6 @@ end
 -- agent -> client requests (files + approvals)
 --------------------------------------------------------------------------
 
-local function resolve_path(p)
-  if not p then return nil end
-  if p:sub(1, 1) == "/" then return p end
-  return (acp.cwd or vim.fn.getcwd()) .. "/" .. p
-end
-
 local function find_loaded_buf(path)
   local target = vim.fn.fnamemodify(path, ":p")
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
@@ -564,7 +671,7 @@ end
 -- setup
 --------------------------------------------------------------------------
 
---- Follow a tool-call status line so <CR> on it can open the file.
+--- Wire the pane: buffer-local keys, autocmds, ACP handlers.
 function M.setup(cfg)
   cfg = cfg or {}
   render.define_highlights()
@@ -595,6 +702,21 @@ function M.setup(cfg)
     vim.cmd("startinsert!")
   end, "Go to input")
   map(S.chat_buf, "n", "<C-c>", function() M.cancel() end, "Stop the agent")
+  local open_key = cfg.keys and cfg.keys.open_link
+  if open_key == nil then open_key = "<C-l>" end
+  if open_key ~= false then
+    -- whatever the key meant globally before the pane takes it in its buffer
+    local prior = global_mapping(open_key)
+    map(S.chat_buf, "n", open_key, function()
+      if M.open_link() then return end
+      if run_mapping(prior) then return end
+      if type(open_key) == "string" and open_key:lower() == "<c-l>" then
+        native_ctrl_l()
+      else
+        vim.notify("hermes: no file link under the cursor", vim.log.levels.INFO)
+      end
+    end, "Open the file link under the cursor")
+  end
 
   -- input
   map(S.input_buf, "i", "<CR>", function() M.send() end, "Send")

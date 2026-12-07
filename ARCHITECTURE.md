@@ -11,7 +11,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
-| `render.lua` | markdown source → **display lines** + highlight spans (headings, emphasis, lists, quotes, rules, code frames, math) |
+| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, math) |
 | `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine) |
 
@@ -36,7 +36,12 @@ input buffer ──<CR>──> chat.send()
                                  │
                     display lines written into the visible buffer
                     + highlight spans as extmarks
+                    + links: display row/col → absolute file:line
 ```
+
+`chat.lua` keeps the last render's links (the buffer is rebuilt every chunk, so
+the offsets are regenerated with it). `<C-l>` on the transcript finds the link
+covering the cursor and opens that file in the code window.
 
 The pane is therefore **two buffers**: `src_buf` (markdown, hidden, the record
 of the conversation) and `chat_buf` (what the user reads, read-only, rebuilt
@@ -104,6 +109,19 @@ opens or a chat restarts.
     sets `state.code_win` to a pane window; the project then resolved to
     Neovim's cwd and the winbar named the wrong project. `chat.open()` restores
     the window it was called from after both splits.
+12. **A link's coordinates are display coordinates, rebuilt with every
+    render.** The transcript is regenerated from the source on each streaming
+    chunk, so a link offset from an earlier render points at other text. The
+    same pass that writes the display lines emits the link spans; the only
+    input that is not in the text is `opts.line_links`, which maps a source
+    row to the tool call's declared location. Existence is checked on every
+    render (one stat per reference), so a created or deleted file changes the
+    underline on the next paint.
+13. **`push()` appends after the last line, so a new line's index is the line
+    count before the push.** `add_tool_line` used `count - 1`, which pointed at
+    the trailing line: the status update overwrote that line and streamed text
+    glued onto the tool title. It records `count` and pushes a trailing line so
+    text after a tool call starts on its own line.
 
 ## Where the zero-dependency rule is enforced
 

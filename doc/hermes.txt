@@ -28,6 +28,7 @@ CONTENTS                                                    *hermes-contents*
       toggle = "<leader>cm",         -- false leaves a mapping unbound
       send_selection = "<leader>cA",
       cancel = "<leader>cC",
+      open_link = "<C-l>",           -- transcript: open the file link
     },
     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
     markers = nil,                   -- project markers; nil keeps the defaults
@@ -54,7 +55,14 @@ Inside the pane:
   `<Tab>`       cycle input -> transcript -> code window
   `<Esc>`       leave the input for the code window
   `<C-c>`       stop the agent
+  `<C-l>`       open the file link under the cursor (transcript window)
   `q`           close the pane (transcript window)
+
+A reference to a real file in the transcript is underlined: a tool call's
+location, a markdown link whose target is a file, or a path that exists under
+the chat's project root. `<C-l>` opens it in the code window at its line when
+one is known; the pane stays open. Off a link, `<C-l>` keeps Neovim's normal
+Ctrl-L behaviour. URLs are not opened.
 
 ==============================================================================
 4. COMMANDS                                                 *hermes-commands*

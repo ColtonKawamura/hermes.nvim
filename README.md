@@ -51,6 +51,7 @@ require("hermes").setup({
     toggle = "<leader>cm",
     send_selection = "<leader>cA",
     cancel = "<leader>cC",
+    open_link = "<C-l>",   -- transcript: open the file link under the cursor
   },
 
   -- user commands: :Hermes :HermesSource :HermesLog :HermesRestart
@@ -70,6 +71,7 @@ require("hermes").setup({
 | `<leader>cm` | toggle the pane (cursor lands in the input box) |
 | `<leader>cA` | visual: put the selection in the input as context |
 | `<leader>cC` | stop the agent mid-answer |
+| `<C-l>` | transcript: open the file link under the cursor |
 | `:Hermes` | toggle the pane |
 | `:HermesSource` | show the markdown behind the rendered transcript |
 | `:HermesLog` | the agent's stderr, for when something goes wrong |
@@ -78,6 +80,16 @@ require("hermes").setup({
 In the pane: `<CR>` sends, `<S-CR>`/`<C-j>` inserts a newline, `<Tab>` cycles
 input → transcript → code, `<Esc>` in the input returns to the code window,
 `<C-c>` stops the agent.
+
+## File links
+
+A reference to a real file in the transcript is drawn underlined and opens with
+`<C-l>` in the code window, at the line when the reference carried one; the pane
+stays open. Targets come from the agent's tool calls (`tool_call.locations`),
+markdown link targets that are file paths or `file://` URIs, and file paths in
+the answer that exist under the chat's project root. A reference that does not
+resolve to a file stays ordinary text; URLs are not opened. Off a link, `<C-l>`
+keeps Neovim's normal Ctrl-L (redraw, clear hlsearch).
 
 ## The project the chat is in
 

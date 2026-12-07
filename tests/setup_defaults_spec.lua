@@ -17,6 +17,17 @@ check("defaults: toggle also works in visual and insert", vim.fn.maparg(" cm", "
 check("defaults: send_selection is <leader>cA in visual", vim.fn.maparg(" cA", "v") ~= "")
 check("defaults: cancel is <leader>cC in normal", vim.fn.maparg(" cC", "n") ~= "")
 check("defaults: :Hermes exists", vim.fn.exists(":Hermes") == 2)
+
+local function buffer_map(buf, lhs)
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+    if m.lhs:lower() == lhs:lower() then return m end
+  end
+end
+local chat_state = require("hermes.chat").state
+local open_map = buffer_map(chat_state.chat_buf, "<C-l>")
+check("defaults: open_link is <C-l> on the transcript", open_map ~= nil)
+check("defaults: open_link has its description",
+  open_map and open_map.desc == "Open the file link under the cursor", open_map and open_map.desc)
 check("defaults: :HermesSource exists", vim.fn.exists(":HermesSource") == 2)
 check("defaults: :HermesLog exists", vim.fn.exists(":HermesLog") == 2)
 
