@@ -162,6 +162,13 @@ chat.bounce()
 check("bounce: leaving the input lands in the transcript",
   vim.api.nvim_get_current_win() == chat_win, vim.api.nvim_get_current_win())
 
+-- Every route into the transcript ends insert mode: one WinEnter autocmd does
+-- it for the routes that never pass through bounce() (the mouse).
+local ac = vim.api.nvim_get_autocmds({ group = "hermes_transcript", event = "WinEnter" })
+check("setup: a WinEnter autocmd guards the transcript", #ac == 1, #ac)
+local ok_enter = pcall(vim.api.nvim_set_current_win, chat_win)
+check("setup: entering the transcript does not error", ok_enter)
+
 local out = {}
 if #failures == 0 then
   out[#out + 1] = ("OK: %d checks passed"):format(checks)

@@ -342,6 +342,10 @@ end
 function M.stop()
   if proc then pcall(function() proc:kill(15) end) end
   teardown()
+  -- The session these belong to is gone, and the exit callback now returns
+  -- early for a replaced process, so nothing would ever answer them: drop them
+  -- instead of holding a dead closure per restart.
+  pending = {}
   M.state = "stopped"
   M.session_id = nil
   M.models = nil

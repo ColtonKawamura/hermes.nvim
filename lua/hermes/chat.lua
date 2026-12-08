@@ -663,7 +663,9 @@ function M.choose_model()
   S.project = project_now()
   S.pinned = { root = S.project.root, name = S.project.name }
   refresh_project()
-  acp.start({ cwd = S.pinned.root }, pick, function(msg)
+  -- the remembered pick is applied first, so the picker opens on the model the
+  -- chat is really on, not on the agent's default
+  acp.start({ cwd = S.pinned.root }, function() with_model(pick) end, function(msg)
     vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
   end)
 end
@@ -833,14 +835,30 @@ function M.setup(cfg)
         vim.notify("hermes: no file link under the cursor", vim.log.levels.INFO)
       end
     end, "Open the file link under the cursor")
-    -- Insert mode too: focus can reach the transcript without a stopinsert (a
-    -- mouse click, a Tab from an older pane), and CTRL-L types nothing there —
-    -- unbound it just did nothing, which reads as "the link is dead".
+    -- Insert mode too: CTRL-L types nothing there, so unbound it just did
+    -- nothing, which reads as "the link is dead". The open moves focus to the
+    -- code window, so insert mode must end first or the next typed character
+    -- would land in the user's source file.
     if type(open_key) == "string" then
-      map(S.chat_buf, "i", open_key, function() M.open_link() end,
-        "Open the file link under the cursor")
+      map(S.chat_buf, "i", open_key, function()
+        vim.cmd("stopinsert")
+        M.open_link()
+      end, "Open the file link under the cursor")
     end
   end
+
+  -- Every route into the transcript ends insert mode: the mouse can focus it
+  -- without going through bounce(), and its keys (q, CR, Tab, C-l) are
+  -- normal-mode keys. Clearing on entry covers all of them at once.
+  local group = vim.api.nvim_create_augroup("hermes_transcript", { clear = true })
+  vim.api.nvim_create_autocmd("WinEnter", {
+    group = group,
+    callback = function()
+      if S.chat_win and vim.api.nvim_get_current_win() == S.chat_win then
+        vim.cmd("stopinsert")
+      end
+    end,
+  })
 
   -- input
   map(S.input_buf, "i", "<CR>", function() M.send() end, "Send")

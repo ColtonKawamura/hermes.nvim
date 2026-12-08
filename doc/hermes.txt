@@ -58,7 +58,7 @@ Inside the pane:
 
   `<CR>`        send the input
   `<S-CR>`      newline instead of sending (`<C-j>` also works)
-  `<Tab>`       cycle input -> transcript -> code window (leaves insert mode)
+  `<Tab>`       cycle input -> transcript -> code window (leaves insert mode; so does clicking into the transcript)
   `<Esc>`       leave the input for the code window
   `<C-c>`       stop the agent
   `<C-l>`       open the file link under the cursor (transcript window)

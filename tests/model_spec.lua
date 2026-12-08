@@ -99,5 +99,21 @@ if #after >= 2 then
   check("new session: same model", ok and params.modelId == "test:beta", ok and params.modelId)
 end
 
+-- :HermesModel on a stopped agent applies the remembered pick before the
+-- picker opens, so the list marks the model the chat is really on.
+chat.restart()
+local cancelled = false
+vim.ui.select = function(items, opts, on_choice)
+  cancelled = true
+  on_choice(nil, nil)
+end
+chat.choose_model()
+vim.wait(10000, function() return cancelled end, 50)
+vim.ui.select = real_select
+local picked_lines = vim.fn.readfile(switches)
+check("choose_model: the remembered model is applied to a new session", #picked_lines >= 3, #picked_lines)
+check("choose_model: the picker cancelled cleanly", cancelled)
+check("choose_model: the remembered pick survives", chat.state.model_id == "test:beta", chat.state.model_id)
+
 acp.stop()
 finish()

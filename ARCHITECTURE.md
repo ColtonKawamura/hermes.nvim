@@ -149,9 +149,11 @@ reason (`error.data.details`) and is shown, not swallowed.
     insert.** `<Tab>` from the input box changed window with insert mode still
     active; every transcript key (`q`, `<CR>`, `<Tab>`, `<C-l>`) is a
     normal-mode mapping, so all of them were silent no-ops and the pane looked
-    dead. `chat.bounce()` runs `stopinsert` on the way out, and `<C-l>` is bound
-    in insert mode on the transcript as well, because the mouse can focus that
-    window without passing through `bounce()`.
+    dead. `chat.bounce()` runs `stopinsert` on the way out, a `WinEnter`
+    autocmd does the same for every other route in (the mouse never passes
+    through `bounce()`), and `<C-l>` stays bound in insert mode as a backstop —
+    it stops insert before opening, or the next typed character would land in
+    the file it just opened.
 
 ## Where the zero-dependency rule is enforced
 

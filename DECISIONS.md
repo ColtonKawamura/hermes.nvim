@@ -4,15 +4,17 @@ Newest first. Each entry: what was chosen, why, and what was rejected.
 
 ## D14 — The transcript is a normal-mode surface; <C-l> works in insert too
 
-**Decision:** `chat.bounce()` runs `stopinsert` when it leaves the input box, and
-`keys.open_link` is mapped on the transcript in **both** normal and insert mode.
+**Decision:** `chat.bounce()` runs `stopinsert` when it leaves the input box, a
+`WinEnter` autocmd on the transcript window runs it for every other route in
+(the mouse included), and `keys.open_link` is mapped on the transcript in
+**both** normal and insert mode, stopping insert before it opens the file.
 **Why:** Colton, 2026-12-08: "when I do control+l no link opens." Verified in a
 real pty: `<leader>cc` lands in the input in insert mode, and `<Tab>` changed
 window without leaving insert, so the transcript was focused with normal-mode
 keys that could not fire — `q`, `<CR>`, `<Tab>` and `<C-l>` were all silent
-no-ops. A mouse click reaches the transcript the same way, so the key is also
-bound in insert mode there (CTRL-L types nothing in insert mode, so nothing is
-taken from the user).
+no-ops. A mouse click reaches the transcript the same way, so the `WinEnter`
+autocmd covers that path and the key is also bound in insert mode there
+(CTRL-L types nothing in insert mode, so nothing is taken from the user).
 **Rejected:** binding every transcript key in insert mode (typing into a
 read-only buffer is meaningless, and it would shadow typing keys); making the
 transcript modifiable so insert "works" (the buffer is generated, R5/D6).

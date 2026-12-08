@@ -82,7 +82,7 @@ require("hermes").setup({
 
 In the pane: `<CR>` sends, `<S-CR>`/`<C-j>` inserts a newline, `<Tab>` cycles
 input → transcript → code (and leaves insert mode on the way out, so the
-transcript's keys work), `<Esc>` in the input returns to the code window,
+transcript's keys work; clicking into the transcript does the same), `<Esc>` in the input returns to the code window,
 `<C-c>` stops the agent.
 
 ## File links
