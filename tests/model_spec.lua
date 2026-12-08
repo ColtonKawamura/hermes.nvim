@@ -107,11 +107,18 @@ vim.ui.select = function(items, opts, on_choice)
   cancelled = true
   on_choice(nil, nil)
 end
+-- record the file first: the assertions must be about what THIS call sent
+local before = vim.fn.filereadable(switches) == 1 and #vim.fn.readfile(switches) or 0
 chat.choose_model()
 vim.wait(10000, function() return cancelled end, 50)
 vim.ui.select = real_select
 local picked_lines = vim.fn.readfile(switches)
-check("choose_model: the remembered model is applied to a new session", #picked_lines >= 3, #picked_lines)
+check("choose_model: exactly one switch was sent before the picker", #picked_lines == before + 1, #picked_lines - before)
+if #picked_lines > before then
+  local ok, params = pcall(vim.json.decode, picked_lines[#picked_lines])
+  check("choose_model: the switch re-applied the remembered model",
+    ok and params.modelId == "test:beta", ok and params.modelId)
+end
 check("choose_model: the picker cancelled cleanly", cancelled)
 check("choose_model: the remembered pick survives", chat.state.model_id == "test:beta", chat.state.model_id)
 

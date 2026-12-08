@@ -20,6 +20,10 @@ check("defaults: cancel is <leader>cC in normal", vim.fn.maparg(" cC", "n") ~= "
 check("defaults: model is <leader>cm", vim.fn.maparg(" cm", "n") ~= "")
 check("defaults: the old model key <leader>cM is free", vim.fn.maparg(" cM", "n") == "")
 check("defaults: :Hermes exists", vim.fn.exists(":Hermes") == 2)
+-- the default key really opens the pane (Colton's report: leader-cc stopped
+-- opening it). Headless draws nothing, but the windows and state exist.
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(" cc", true, false, true), "x", false)
+check("defaults: leader-cc opens the pane", require("hermes.chat").state.open == true)
 
 local function buffer_map(buf, lhs)
   for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
