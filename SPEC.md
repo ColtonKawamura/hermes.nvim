@@ -24,6 +24,8 @@ is spawned.
 - Transcript on top, a 6-line input box pinned at the bottom.
 - The cursor moves between input, transcript and the code window without
   leaving the keyboard: `<Tab>` cycles, `<Esc>` in the input returns to code.
+  Leaving the input box ends insert mode, because the transcript's keys are
+  normal-mode keys.
 - `<leader>cc` toggles the pane; opening it leaves the cursor ready to type.
 - In visual mode `<leader>cd` (and its alias `<leader>cA`) puts the selection
   in the input box as a fenced context block and leaves the cursor there.
@@ -41,7 +43,8 @@ The pane shows the rendered result, never the markdown source. Source text
 lives in a hidden buffer; the visible buffer holds display text with highlight
 spans, so what is drawn is exactly what is in the buffer. At minimum: headings
 (with a rule under levels 1–2), bold, italic, strikethrough, inline code, links
-(label only, with a `↗` marker), bullet and numbered lists, block quotes,
+(label only, with a `↗` marker; a link to a real file is openable, R13), bullet
+and numbered lists, block quotes,
 horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
 
 ## R6 — Code blocks
@@ -111,3 +114,21 @@ may start the agent to read the model list; nothing is sent to the model.)
 - The pick is re-applied to the next session in the same Neovim session.
 - Switching is refused while a turn is running, and a failed switch is shown
   with the agent's reason, never swallowed.
+
+## R13 — File links
+
+- A reference in the transcript is openable when it resolves to a real file:
+  a tool call's declared location (`tool_call.locations`), a markdown link
+  whose target is a file path or a `file://` URI, or a path-shaped token in the
+  text that exists under the chat's project root. Anything else stays plain
+  text; no URL is opened.
+- `<C-l>` on the transcript opens the file under the cursor in the code
+  window, at its line when the reference carried one. The pane stays open. It
+  works with the transcript focused in normal or insert mode (the mouse can
+  focus it without leaving insert).
+- The key is configured through `setup()`; `false` leaves it unbound. It is
+  buffer-local to the transcript and takes no global mapping. Off a link, the
+  key runs the mapping it had before the pane (a user's global mapping, else
+  Neovim's default: redraw, clear hlsearch).
+- Only an openable reference is drawn underlined; a target that does not
+  resolve stays plain text.

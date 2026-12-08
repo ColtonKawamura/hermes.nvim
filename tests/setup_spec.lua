@@ -24,6 +24,7 @@ require("hermes").setup({
     toggle = "<leader>zz",
     send_selection = false,
     cancel = false,
+    open_link = false,
   },
   markers = { ".myproject" },
 })
@@ -32,6 +33,16 @@ check("keys: toggle bound to the configured key", vim.fn.maparg(" zz", "n") ~= "
 check("keys: default toggle not bound", vim.fn.maparg(" cc", "n") == "")
 check("keys: send_selection=false leaves it unbound", vim.fn.maparg(" cA", "v") == "")
 check("keys: cancel=false leaves it unbound", vim.fn.maparg(" cC", "n") == "")
+
+local chat_state = require("hermes.chat").state
+local function buffer_key(buf, lhs)
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+    if m.lhs:lower() == lhs:lower() then return true end
+  end
+  return false
+end
+check("keys: open_link=false leaves <C-l> unbound on the transcript",
+  not buffer_key(chat_state.chat_buf, "<C-l>"))
 check("commands: :Hermes exists", vim.fn.exists(":Hermes") == 2)
 check("commands: :HermesRestart exists", vim.fn.exists(":HermesRestart") == 2)
 

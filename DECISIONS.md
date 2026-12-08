@@ -2,6 +2,67 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D14 — The transcript is a normal-mode surface; <C-l> works in insert too
+
+**Decision:** `chat.bounce()` runs `stopinsert` when it leaves the input box, and
+`keys.open_link` is mapped on the transcript in **both** normal and insert mode.
+**Why:** Colton, 2026-12-08: "when I do control+l no link opens." Verified in a
+real pty: `<leader>cc` lands in the input in insert mode, and `<Tab>` changed
+window without leaving insert, so the transcript was focused with normal-mode
+keys that could not fire — `q`, `<CR>`, `<Tab>` and `<C-l>` were all silent
+no-ops. A mouse click reaches the transcript the same way, so the key is also
+bound in insert mode there (CTRL-L types nothing in insert mode, so nothing is
+taken from the user).
+**Rejected:** binding every transcript key in insert mode (typing into a
+read-only buffer is meaningless, and it would shadow typing keys); making the
+transcript modifiable so insert "works" (the buffer is generated, R5/D6).
+**Cost / boundary:** the insert-mode binding opens a link and nothing else — off
+a link it stays a no-op, because insert mode has no native CTRL-L to keep.
+
+## D13 — File links: protocol locations first, text second
+
+**Decision:** the renderer emits, alongside the display lines, a link map of
+display row/col → absolute file + optional line. Three sources, in this order:
+the first ACP `tool_call.locations` entry (resolved against the session cwd and
+stored absolute); a markdown `[label](target)` whose target is a `file://` URI
+or a path; and a path-shaped token in the text that resolves to a readable file
+under the chat's project root. A buffer-local `<C-l>` (`keys.open_link`) opens
+the file under the cursor in the code window, at the line when one was carried;
+the pane stays open.
+**Why:** the agent already sends exact locations for every tool call with a
+`path` argument, so the `▸ read_file: …` lines can be exact without a heuristic;
+the renderer already computed the display row/col of every span, so keeping the
+target there costs one table. The prose scan covers the model's own references
+(`render.lua:144`) with no protocol cooperation, and `filereadable()` is what
+keeps a non-file token plain text. Neovim's own `gf`/`gF` cannot do this: it
+resolves against Neovim's cwd (not the chat's pinned project) and cannot see a
+markdown link's hidden target.
+**Cost / boundary:** the prose scan is the only heuristic; it never links a
+token that does not resolve. Existence is checked on every render (one stat per
+reference): a file a tool creates starts linking on the next paint, and a
+deleted file loses its underline on the next paint.
+Prose and code-span references must also resolve *inside* the chat's project
+root, as R13 says; a markdown target may point anywhere. Only a resolved file
+reference is underlined — a dead markdown target and a pending tool write both
+stay plain, so an underline always means C-l will open something. A tool
+location is re-checked at open time (a delete must not open an empty buffer).
+An ACP line is used as 1-based (Hermes sends read_file's offset); a
+non-integer or 0 means "no line". A tool location's leading `~` expands to
+HOME, never to a directory under the project. Confinement resolves symlinks
+before comparing, so a link inside the project cannot carry prose outside it.
+The pane's key shadows the global one only in its buffer. Off a link it runs
+whatever that key did globally at setup — a user's mapping, or Neovim's own
+default — so R11 holds; only when no global mapping exists does it fall back
+to the default's steps (`:nohlsearch`, `:diffupdate`, redraw). After
+`:HermesRestart` in another project, path-only references in older lines
+re-resolve against the new pinned root; tool-call links are already absolute.
+**Rejected:** `vim.ui.open` or an extmark `url` (opens the OS application, not a
+buffer, and spawns an external process the zero-dependency rule does not
+allow); showing the URL inline (noise, and D6 keeps display text clean);
+linking every filename-shaped word (ambiguous — `init.lua` exists in several
+directories; the path as written, resolved from the project root, is the only
+safe rule).
+
 ## D12 — Typeset LaTeX math as images, opt-in, allowlisted and sandboxed (supersedes the zero-spawn part of R2/R7)
 
 **Decision:** display and inline math can be compiled by `tectonic` to PDF,

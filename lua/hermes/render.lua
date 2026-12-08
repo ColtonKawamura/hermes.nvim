@@ -64,6 +64,101 @@ end
 
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 
+--------------------------------------------------------------------------
+-- file links: targets in the transcript that resolve to a real file
+--------------------------------------------------------------------------
+
+-- Existence is checked on every render (one stat per reference): a transcript
+-- re-render is already the expensive part, and a cache would keep an underline
+-- after a file is deleted or hide one after a tool creates it.
+
+local function uri_decode(p)
+  return (p:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end))
+end
+
+local function strip_file_uri(p)
+  if p:sub(1, 7):lower() ~= "file://" then return p end
+  return uri_decode(p:sub(8))
+end
+
+--- `path` is at or below `base` (both absolute, no trailing slash).
+local function under(base, path)
+  if base == "/" then return path:sub(1, 1) == "/" end
+  return path == base or path:sub(1, #base + 1) == base .. "/"
+end
+
+--- Resolve a markdown target or a path-shaped token to an absolute file.
+--- Nil for anything that is not a readable file: http(s) and other URL
+--- schemes, missing paths. `line` is 1-based when the target carried one
+--- (`:12`, or a `#L12` fragment). With `confine`, the result must also live
+--- under the chat's project root (prose and code-span references); markdown
+--- targets are allowed to point anywhere.
+local function resolve_file(ctx, raw, confine)
+  if type(raw) ~= "string" then return nil end
+  local target = trim(raw)
+  if target == "" then return nil end
+  if target:sub(1, 7):lower() == "file://" then
+    target = strip_file_uri(target)
+  elseif target:match("^%a[%w+.-]*://") then
+    return nil -- http(s), obsidian, mailto: — not a file in this editor
+  end
+
+  local line
+  local head, frag = target:match("^(.-)#L?(%d+)$")
+  if head then
+    target, line = head, tonumber(frag)
+  else
+    local h, n = target:match("^(.-):(%d+)$")
+    if h then target, line = h, tonumber(n) end
+  end
+  if target == "" then return nil end
+  if target:sub(1, 1) == "~" then
+    -- ~, ~/ and ~user all expand; joining HOME directly would mangle ~user
+    target = vim.fn.fnamemodify(target, ":p")
+  end
+
+  local abs = target:sub(1, 1) == "/" and target or (ctx.cwd .. "/" .. target)
+  abs = vim.fn.fnamemodify(abs, ":p")
+
+  if confine then
+    local base = ctx.cwd:gsub("/+$", "")
+    if base == "" then base = "/" end
+    -- resolve symlinks: a link inside the project must not point outside it
+    if not under(vim.fn.resolve(base), vim.fn.resolve(abs)) then return nil end
+  end
+
+  if vim.fn.filereadable(abs) ~= 1 then return nil end
+  return abs, line
+end
+
+-- A path-shaped token: components, a dot-extension. `:12` is picked up next.
+local PATH_TOKEN = "[%w%._~/%-]+%.[%a]%w*"
+
+--- Path-shaped tokens in a plain text chunk, with byte offsets into `text`.
+--- The span covers a trailing `:12` when one is attached.
+local function path_candidates(text)
+  local out = {}
+  local init = 1
+  while true do
+    local s, e = text:find(PATH_TOKEN, init)
+    if not s then break end
+    local prev = s > 1 and text:sub(s - 1, s - 1) or ""
+    local line
+    local span_end = e
+    local lnum = text:sub(e + 1, e + 12):match("^:(%d+)")
+    if lnum then
+      line = tonumber(lnum)
+      span_end = e + #lnum + 1
+    end
+    -- `prev` is ":" or "/" inside a URL or a longer token, not a link.
+    if not prev:match("[/:]") then
+      out[#out + 1] = { s = s, e = span_end, path = text:sub(s, e), line = line }
+    end
+    init = span_end + 1
+  end
+  return out
+end
+
 --- Find the next inline markdown token at or after byte `i`.
 local function next_token(line, i)
   local n = #line
@@ -93,7 +188,12 @@ local function next_token(line, i)
       local close = line:find("](", i + 1, true)
       if close then
         local rp = line:find(")", close + 2, true)
-        if rp then return { kind = "link", s = i, e = rp, cs = i + 1, ce = close - 1 } end
+        if rp then
+          return {
+            kind = "link", s = i, e = rp, cs = i + 1, ce = close - 1,
+            target = line:sub(close + 2, rp - 1),
+          }
+        end
       end
     elseif c == "$" then
       if line:sub(i, i + 1) ~= "$$" then
@@ -125,16 +225,32 @@ local function inline_math(src)
   return trim(src)
 end
 
---- Render inline markdown to plain text, recording where the styling belongs.
-local function inline_into(line, out, spans, base)
+--- Render inline markdown to plain text, recording where the styling belongs
+--- and which stretches resolve to a file (display offsets in `links`).
+local function inline_into(ctx, line, out, spans, links, base)
   local n = base
   local i = 1
   local plain_start = 1
+
+  local function link_in(text, offset)
+    for _, c in ipairs(path_candidates(text)) do
+      local path = resolve_file(ctx, c.path, true)
+      if path then
+        local s, e = offset + c.s - 1, offset + c.e
+        links[#links + 1] = { s = s, e = e, path = path, line = c.line }
+        -- every openable stretch is underlined
+        spans[#spans + 1] = { s = s, e = e, g = "HermesLink" }
+      end
+    end
+  end
+
   local function flush(upto)
     if upto > plain_start then
       local s = line:sub(plain_start, upto - 1)
+      local at = n
       out[#out + 1] = s
       n = n + #s
+      link_in(s, at)
     end
   end
   while true do
@@ -147,16 +263,29 @@ local function inline_into(line, out, spans, base)
       out[#out + 1] = body
       n = n + #body
       spans[#spans + 1] = { s = start, e = n, g = "HermesCode" }
+      -- A code span is usually one target: `lua/hermes/render.lua:144`.
+      local whole, whole_line = resolve_file(ctx, body, true)
+      if whole then
+        links[#links + 1] = { s = start, e = n, path = whole, line = whole_line }
+        spans[#spans + 1] = { s = start, e = n, g = "HermesLink" }
+      else
+        link_in(body, start)
+      end
     elseif STYLE_GROUP[tok.kind] then
-      n = inline_into(line:sub(tok.cs, tok.ce), out, spans, n)
+      n = inline_into(ctx, line:sub(tok.cs, tok.ce), out, spans, links, n)
       spans[#spans + 1] = { s = start, e = n, g = STYLE_GROUP[tok.kind] }
     elseif tok.kind == "link" then
       local label = line:sub(tok.cs, tok.ce)
       out[#out + 1] = label
       n = n + #label
-      spans[#spans + 1] = { s = start, e = n, g = "HermesLink" }
       out[#out + 1] = " ↗"
       n = n + #" ↗"
+      local path, ln = resolve_file(ctx, tok.target)
+      if path then
+        -- label and marker are one openable stretch, so both are underlined
+        spans[#spans + 1] = { s = start, e = n, g = "HermesLink" }
+        links[#links + 1] = { s = start, e = n, path = path, line = ln }
+      end
     elseif tok.kind == "math" then
       local rendered, group = inline_math(line:sub(tok.cs, tok.ce))
       out[#out + 1] = rendered
@@ -170,10 +299,10 @@ local function inline_into(line, out, spans, base)
   return n
 end
 
-local function inline(line)
-  local out, spans = {}, {}
-  inline_into(line, out, spans, 0)
-  return table.concat(out), spans
+local function inline(ctx, line)
+  local out, spans, links = {}, {}, {}
+  inline_into(ctx, line, out, spans, links, 0)
+  return table.concat(out), spans, links
 end
 
 --------------------------------------------------------------------------
@@ -205,6 +334,9 @@ function M.to_display(src, opts)
   opts = opts or {}
   local width = math.max(16, (opts.width or 60) - 2)
   local lines, ops = {}, {}
+  -- Relative targets in the transcript mean "relative to the chat's project",
+  -- not to Neovim's global cwd.
+  local ctx = { cwd = opts.cwd or vim.fn.getcwd(), links = {} }
 
   local function emit(text, group)
     lines[#lines + 1] = text
@@ -213,7 +345,7 @@ function M.to_display(src, opts)
     end
   end
 
-  local function emit_inline(text, spans, group, prefix)
+  local function emit_inline(text, spans, links, group, prefix)
     prefix = prefix or ""
     lines[#lines + 1] = prefix .. text
     local row = #lines - 1
@@ -222,6 +354,11 @@ function M.to_display(src, opts)
     end
     for _, sp in ipairs(spans) do
       ops[#ops + 1] = { row = row, s = sp.s + #prefix, e = sp.e + #prefix, g = sp.g }
+    end
+    for _, l in ipairs(links or {}) do
+      ctx.links[#ctx.links + 1] = {
+        row = row, s = l.s + #prefix, e = l.e + #prefix, path = l.path, line = l.line,
+      }
     end
   end
 
@@ -314,20 +451,39 @@ function M.to_display(src, opts)
     elseif line:match("^%s*#+%s") then
       local hashes, text = line:match("^(#+)%s+(.*)$")
       local level = #hashes
-      local txt, spans = inline(text)
+      local txt, spans, links = inline(ctx, text)
       if level == 1 then
-        emit_inline(txt, spans, "HermesH1")
+        emit_inline(txt, spans, links, "HermesH1")
         emit(bar(width), "HermesRule")
       elseif level == 2 then
-        emit_inline(txt, spans, "HermesH2")
+        emit_inline(txt, spans, links, "HermesH2")
         emit(bar(width), "HermesRule")
       else
-        emit_inline(txt, spans, "HermesH3")
+        emit_inline(txt, spans, links, "HermesH3")
       end
       i = i + 1
 
     elseif line:sub(1, #TOOL_PREFIX) == TOOL_PREFIX then
-      emit(line, "HermesTool")
+      local row = #lines
+      lines[#lines + 1] = line
+      local target = opts.line_links and opts.line_links[i]
+      -- A declared location is only a link once the file is actually there
+      -- (a write tool may still be pending, a delete target is gone).
+      local linked = target and target.path and resolve_file(ctx, target.path)
+      if linked then
+        -- The title (after "▸ ✓ ") is the openable, underlined stretch.
+        local body = (line:find(" ", #TOOL_PREFIX + 1, true) or 0) + 1
+        local from = math.max(0, body - 1)
+        if from > 0 then
+          ops[#ops + 1] = { row = row, s = 0, e = from, g = "HermesTool" }
+        end
+        ops[#ops + 1] = { row = row, s = from, e = #line, g = "HermesLink" }
+        ctx.links[#ctx.links + 1] = {
+          row = row, s = from, e = #line, path = linked, line = target.line,
+        }
+      else
+        ops[#ops + 1] = { row = row, s = 0, e = #line, g = "HermesTool" }
+      end
       i = i + 1
 
     elseif line:match("^%s*[-*_][-*_][-*_%-]*%s*$") and #trim(line) >= 3 then
@@ -336,23 +492,23 @@ function M.to_display(src, opts)
 
     elseif line:match("^%s*>") then
       local body = line:gsub("^%s*>%s?", "")
-      local txt, spans = inline(body)
-      emit_inline(txt, spans, "HermesQuote", "│ ")
+      local txt, spans, links = inline(ctx, body)
+      emit_inline(txt, spans, links, "HermesQuote", "│ ")
       i = i + 1
 
     elseif line:match("^%s*[-*+]%s+") then
       local body = line:gsub("^%s*[-*+]%s+", "")
-      local txt, spans = inline(body)
-      emit_inline(txt, spans, nil, "  • ")
+      local txt, spans, links = inline(ctx, body)
+      emit_inline(txt, spans, links, nil, "  • ")
       local row = #lines - 1
       ops[#ops + 1] = { row = row, s = 0, e = #"  • ", g = "HermesBullet" }
       i = i + 1
 
     elseif line:match("^%s*%d+[.)]%s+") then
       local num, body = line:match("^%s*(%d+[.)])%s+(.*)$")
-      local txt, spans = inline(body)
+      local txt, spans, links = inline(ctx, body)
       local prefix = "  " .. num .. " "
-      emit_inline(txt, spans, nil, prefix)
+      emit_inline(txt, spans, links, nil, prefix)
       local row = #lines - 1
       ops[#ops + 1] = { row = row, s = 0, e = #prefix, g = "HermesBullet" }
       i = i + 1
@@ -363,7 +519,7 @@ function M.to_display(src, opts)
       i = i + 1
 
     else
-      emit_inline(inline(line))
+      emit_inline(inline(ctx, line))
       blanks = 0
       i = i + 1
     end
@@ -375,12 +531,13 @@ function M.to_display(src, opts)
   end
 
   if #lines == 0 then lines[1] = "" end
-  return { lines = lines, ops = ops }
+  return { lines = lines, ops = ops, links = ctx.links }
 end
 
---- Render source lines into a display buffer (read-only).
+--- Render source lines into a display buffer (read-only). Returns the links
+--- (display row/col -> absolute file) the caller keeps for the open key.
 function M.paint(src, dst_buf, opts)
-  if not vim.api.nvim_buf_is_valid(dst_buf) then return end
+  if not vim.api.nvim_buf_is_valid(dst_buf) then return {} end
   local d = M.to_display(src, opts)
   vim.bo[dst_buf].modifiable = true
   vim.api.nvim_buf_set_lines(dst_buf, 0, -1, false, d.lines)
@@ -392,6 +549,7 @@ function M.paint(src, dst_buf, opts)
         { end_col = op.e, hl_group = op.g, priority = 0 })
     end
   end
+  return d.links or {}
 end
 
 return M

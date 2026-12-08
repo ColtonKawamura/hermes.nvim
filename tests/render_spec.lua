@@ -203,6 +203,152 @@ do
   local text = joined(d)
   check("link: url hidden", not text:find("https://", 1, true), text)
   check("link: label kept with marker", text:find("label ↗", 1, true) ~= nil, text)
+  check("link: a URL target is not a file link", #d.links == 0, #d.links)
+  check("link: a URL target is not underlined", not has_group(d, 0, "HermesLink"))
+end
+
+--------------------------------------------------------------------------
+-- file links: only targets that are real files become openable
+--------------------------------------------------------------------------
+
+do
+  local d = display({ "See `lua/hermes/render.lua:144` now." }, { cwd = root })
+  local l = d.links[1]
+  check("links: code-span path found", l ~= nil, #d.links)
+  check("links: code-span resolved", l and l.path == root .. "/lua/hermes/render.lua",
+    l and l.path)
+  check("links: line carried", l and l.line == 144, l and l.line)
+  check("links: code-span covers path and line",
+    l and d.lines[l.row + 1]:sub(l.s + 1, l.e) == "lua/hermes/render.lua:144",
+    l and d.lines[l.row + 1]:sub(l.s + 1, l.e))
+  check("links: display text unchanged", joined(d) == "See lua/hermes/render.lua:144 now.")
+end
+
+do
+  local d = display({ "Changed lua/hermes/chat.lua. Not lua/hermes/nope.lua." }, { cwd = root })
+  check("links: plain path resolved", #d.links == 1, #d.links)
+  local l = d.links[1]
+  check("links: plain path is the real file", l and l.path == root .. "/lua/hermes/chat.lua",
+    l and l.path)
+  check("links: plain span exact", l and d.lines[l.row + 1]:sub(l.s + 1, l.e) == "lua/hermes/chat.lua",
+    l and d.lines[l.row + 1]:sub(l.s + 1, l.e))
+end
+
+do
+  local d = display({ "- see lua/hermes/acp.lua" }, { cwd = root })
+  local l = d.links[1]
+  check("links: bullet prefix offset", l and d.lines[l.row + 1]:sub(l.s + 1, l.e) == "lua/hermes/acp.lua",
+    l and d.lines[l.row + 1]:sub(l.s + 1, l.e))
+end
+
+do
+  local uri = "file://" .. root .. "/lua/hermes/init.lua#L10"
+  local d = display({ "[init](" .. uri .. ") changed" }, { cwd = root })
+  local l = d.links[1]
+  check("links: file:// URI resolved", l and l.path == root .. "/lua/hermes/init.lua",
+    l and l.path)
+  check("links: #L fragment carried", l and l.line == 10, l and l.line)
+  check("links: label and marker are one openable span", l and l.e == #"init ↗",
+    l and l.e)
+  check("links: an openable file link is underlined", has_group(d, 0, "HermesLink"))
+  check("links: URI text stays hidden", not joined(d):find("file://", 1, true))
+end
+
+do
+  local d = display({ "see https://example.com/lua/hermes/chat.lua here" }, { cwd = root })
+  check("links: inside a URL is not a link", #d.links == 0, #d.links)
+end
+
+do
+  local d = display({ "[gone](file://" .. root .. "/lua/hermes/gone.md) here" }, { cwd = root })
+  check("links: a dead markdown target has no link", #d.links == 0, #d.links)
+  check("links: a dead markdown target is not underlined", not has_group(d, 0, "HermesLink"))
+end
+
+do
+  local d = display({ "see lua/hermes/gone.lua here" }, { cwd = root })
+  check("links: a dead prose path has no link", #d.links == 0, #d.links)
+  check("links: a dead prose path is not underlined", not has_group(d, 0, "HermesLink"))
+end
+
+do
+  -- existence is checked on every render: create and delete both show up
+  local base = vim.fn.fnamemodify(vim.fn.resolve(vim.fn.tempname()), ":p"):gsub("/+$", "")
+  vim.fn.mkdir(base, "p")
+  local file = base .. "/dynamic.lua"
+  local d1 = display({ "see dynamic.lua" }, { cwd = base })
+  check("links: a missing file is plain", #d1.links == 0, #d1.links)
+  check("links: a missing file is not underlined", not has_group(d1, 0, "HermesLink"))
+  vim.fn.writefile({ "x" }, file)
+  local d2 = display({ "see dynamic.lua" }, { cwd = base })
+  check("links: a created file links on the next render", #d2.links == 1, #d2.links)
+  vim.fn.delete(file)
+  local d3 = display({ "see dynamic.lua" }, { cwd = base })
+  check("links: a deleted file stops linking", #d3.links == 0, #d3.links)
+  check("links: a deleted file loses its underline", not has_group(d3, 0, "HermesLink"))
+end
+
+do
+  -- prose and code-span references stay inside the chat's project
+  local d = display({ "home ~/.zshrc and /etc/hosts and ../outside.txt" }, { cwd = root })
+  check("links: ~ target outside the project stays plain", #d.links == 0, #d.links)
+end
+
+do
+  -- a symlink inside the project must not carry prose outside it
+  local base = vim.fn.fnamemodify(vim.fn.resolve(vim.fn.tempname()), ":p"):gsub("/+$", "")
+  vim.fn.mkdir(base .. "/proj", "p")
+  local outside = base .. "/outside.md"
+  vim.fn.writefile({ "x" }, outside)
+  local link = base .. "/proj/link.md"
+  local ok = pcall(vim.uv.fs_symlink, outside, link)
+  check("links: symlink fixture created", ok and vim.fn.filereadable(link) == 1)
+  local d = display({ "see link.md here" }, { cwd = base .. "/proj" })
+  check("links: a symlink out of the project stays plain", #d.links == 0, #d.links)
+end
+
+do
+  -- a markdown target may point anywhere; prose may not
+  local base = vim.fn.fnamemodify(vim.fn.resolve(vim.fn.tempname()), ":p"):gsub("/+$", "")
+  vim.fn.mkdir(base .. "/proj", "p")
+  vim.fn.writefile({ "x" }, base .. "/out.lua")
+  local d = display({ "[out](file://" .. base .. "/out.lua) here" }, { cwd = base .. "/proj" })
+  check("links: a markdown target may leave the project", #d.links == 1, #d.links)
+  check("links: markdown outside target resolved",
+    d.links[1] and d.links[1].path == base .. "/out.lua", d.links[1] and d.links[1].path)
+end
+
+do
+  local base = vim.fn.fnamemodify(vim.fn.resolve(vim.fn.tempname()), ":p"):gsub("/+$", "")
+  vim.fn.mkdir(base, "p")
+  vim.fn.writefile({ "x" }, base .. "/a b.lua")
+  local d = display({ "[spaced](file://" .. base .. "/a%20b.lua)" }, { cwd = base })
+  check("links: percent-encoded file URI decodes",
+    #d.links == 1 and d.links[1].path == base .. "/a b.lua",
+    d.links[1] and d.links[1].path)
+end
+
+do
+  local target = root .. "/lua/hermes/project.lua"
+  local d = display({ "▸ ✓ read_file: lua/hermes/project.lua" }, {
+    cwd = root,
+    line_links = { [1] = { path = target, line = 7 } },
+  })
+  local l = d.links[1]
+  check("links: tool line has a target", l ~= nil, #d.links)
+  check("links: tool line covers the title", l and l.s == #"▸ ✓ " and l.e == #d.lines[1],
+    l and (l.s .. "-" .. l.e))
+  check("links: tool line target and line", l and l.path == target and l.line == 7,
+    l and (tostring(l.path) .. ":" .. tostring(l.line)))
+end
+
+do
+  local d = display({ "▸ ✓ write_file: gone.lua" }, {
+    cwd = root,
+    line_links = { [1] = { path = root .. "/lua/hermes/gone.lua" } },
+  })
+  check("links: a tool line whose file is missing stays plain", #d.links == 0, #d.links)
+  check("links: a missing tool file is not underlined", not has_group(d, 0, "HermesLink"))
 end
 
 --------------------------------------------------------------------------

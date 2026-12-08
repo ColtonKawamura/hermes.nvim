@@ -14,6 +14,7 @@
 --       send_selection = { "<leader>cd", "<leader>cA" },
 --       cancel = "<leader>cC",
 --       model = "<leader>cm",
+--       open_link = "<C-l>",           -- transcript: open the file link under the cursor
 --     },
 --     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
 --     markers = nil,                   -- project markers; nil keeps the defaults
@@ -29,6 +30,8 @@ local DEFAULTS = {
     send_selection = { "<leader>cd", "<leader>cA" },
     cancel = "<leader>cC",
     model = "<leader>cm",
+    -- buffer-local on the transcript; not a global mapping
+    open_link = "<C-l>",
   },
   commands = true,
   -- LaTeX math as typeset images. Off by default: it runs tectonic, and is only
