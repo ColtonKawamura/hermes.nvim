@@ -178,7 +178,9 @@ reason (`error.data.details`) and is shown, not swallowed.
     below it would leave the reset writing a global) and `define_highlights`
     clears it. Runs are indexed by row once per block, and a block the engine
     produced no runs for gets no call colour at all: without syntax there is no
-    way to tell a call from a word inside a string.
+    way to tell a call from a word inside a string. A match only counts as a
+    call when the codepoint before it does not continue an identifier, so `√sum(`
+    is coloured while `α_fit(` is not — half a name is never coloured.
 
 ## Where the zero-dependency rule is enforced
 

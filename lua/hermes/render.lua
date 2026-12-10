@@ -447,43 +447,63 @@ end
 -- block level
 --------------------------------------------------------------------------
 
--- Words that are followed by "(" without being calls.
--- `in` is deliberately absent: it is a function in Julia, and a keyword only in
--- languages whose syntax engine paints it anyway.
+-- Words that can stand before a "(" without being calls. A word a syntax file
+-- paints is protected by covered() anyway, so a missing entry only ever costs
+-- colour, never correctness; `in` and `is` are left out because both are real
+-- functions in some language (Julia, R).
 local NOT_CALLS = {
   ["if"] = true, ["elseif"] = true, ["while"] = true, ["for"] = true,
   ["function"] = true, ["return"] = true, ["catch"] = true, ["where"] = true,
   ["struct"] = true, ["macro"] = true, ["using"] = true, ["import"] = true,
   ["export"] = true, ["do"] = true, ["let"] = true, ["begin"] = true,
   ["defined"] = true, ["sizeof"] = true,
-  -- python words that can stand before a "(" and are not function names. The
-  -- statement keywords (if, elif, class, def, ...) are left out on purpose:
-  -- every syntax file paints those, so covered() already protects them.
-  ["not"] = true, ["and"] = true, ["or"] = true, ["is"] = true,
+  -- python words that can stand before a "(" and are not function names
+  ["not"] = true, ["and"] = true, ["or"] = true,
   ["await"] = true, ["yield"] = true, ["lambda"] = true,
 }
 
--- ASCII names only. A byte class that also accepted 128-255 swallowed Julia's
--- operators: `2×f(x)` matched `×f` as one name, and `f∘g(x)` matched the whole
--- thing. Names are therefore matched in ASCII, and a name that follows a byte
--- we cannot classify — part of `α_fit`, or a macro's `@` — is left plain,
--- which is the harmless direction: an uncoloured call, never a coloured
--- operator or half an identifier.
-local NAME = "[%a_][%w_]*%!?"
+-- Explicit ASCII, not `%a` / `%w`: those follow the locale, so the same fence
+-- would highlight differently under a different LC_CTYPE.
+local NAME = "[A-Za-z_][A-Za-z0-9_]*%!?"
+
+--- Codepoints that continue an identifier: a name that follows one of these is
+--- the tail of a longer name (`α_fit(`), not a call. Anything else — an
+--- operator such as ×, √ or ∘, a bracket, a space — is fine.
+local function identifier_codepoint(cp)
+  if not cp or cp < 0x80 then return false end
+  return (cp >= 0xC0 and cp <= 0xFF and cp ~= 0xD7 and cp ~= 0xF7) -- latin-1 letters (× ÷ aside)
+    or (cp >= 0x100 and cp <= 0x24F)   -- latin extended
+    or (cp >= 0x300 and cp <= 0x36F)   -- combining marks
+    or (cp >= 0x370 and cp <= 0x3FF)   -- greek
+    or (cp >= 0x400 and cp <= 0x52F)   -- cyrillic
+    or (cp >= 0x2100 and cp <= 0x214F) -- letterlike symbols
+end
+
+--- The codepoint that ends just before byte `s` (1-based), or nil.
+local function codepoint_before(line, s)
+  local i = s - 1
+  if i < 1 then return nil end
+  while i > 1 and line:byte(i) >= 0x80 and line:byte(i) <= 0xBF do i = i - 1 end
+  local ok, cp = pcall(vim.fn.char2nr, line:sub(i, s - 1))
+  if not ok then return nil end
+  return cp
+end
 
 --- `name(` call sites on one line of code, as 0-based start + byte length of
 --- the *name* (the "(" is left to the syntax engine).
-local function call_site(line)
+local function call_site(line, lang)
   local out = {}
   local init = 1
   while true do
     local s, e, name = line:find("(" .. NAME .. ")%s*%(", init)
     if not s then break end
-    -- The byte before the match tells whether this is a whole name: `α_fit(`
-    -- starts mid-identifier, and `@show(` is a macro. Colour neither.
-    local prev = s > 1 and line:sub(s - 1, s - 1) or ""
-    local prev_byte = prev ~= "" and prev:byte() or 0
-    if prev ~= "@" and prev_byte < 0x80 and not NOT_CALLS[name] then
+    -- What precedes the match decides whether it is a whole name. `α_fit(`
+    -- starts mid-identifier, so the tail is not a call; `√sum(` and `2×f(` are
+    -- calls after an operator, and are coloured. A macro (`@show(`) is only a
+    -- Julia shape — `@Decorator(` in other languages is a call site.
+    local cp = codepoint_before(line, s)
+    local macro = cp == 0x40 and lang == "julia"
+    if not macro and not identifier_codepoint(cp) and not NOT_CALLS[name] then
       out[#out + 1] = { s - 1, #name }
     end
     init = e + 1
@@ -607,13 +627,14 @@ function M.to_display(src, opts)
           -- Only for a block the engine actually parsed: with no runs at all
           -- there is no way to tell a call from a word inside a string.
           if #runs > 0 then
+            local lang_name = syntax.resolve(fence_lang)
             local by_row = {}
             for _, run in ipairs(runs) do
               by_row[run.row] = by_row[run.row] or {}
               table.insert(by_row[run.row], run)
             end
             for row, code_line in ipairs(body) do
-              for _, span in ipairs(call_site(code_line)) do
+              for _, span in ipairs(call_site(code_line, lang_name)) do
                 local s, e = span[1], span[1] + span[2]
                 if not covered(by_row, row - 1, s, e) then
                   ops[#ops + 1] = {

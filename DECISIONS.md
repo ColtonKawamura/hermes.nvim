@@ -28,16 +28,18 @@ treesitter: R1 forbids third-party parsers.
 the punctuation the engine already handles).
 **Cost / boundary:** a heuristic — a name used as a value (`f = figure`) stays
 uncoloured, and a language that puts `(` after a type name could colour the
-type. Names are matched in ASCII only: a class that also took the bytes above
-127 swallowed Julia's operators (`2×f(x)` matched `×f` as one name), so a call
-spelled in Greek or with accents stays plain — the harmless direction — and a
-name that follows a byte it cannot classify (`α_fit`, `@show`) is left alone
-rather than half-coloured. A colour scheme that leaves a string or a comment
-group with no attributes of its own loses the protection those groups give, so
-call-shaped text inside such a literal is coloured. The `paints` cache is
-cleared when the colour scheme changes; a manual `:hi` after start-up is only
-noticed by the next scheme change. Inline spans are not affected; the pass runs
-on fenced blocks only.
+type. Names are matched in explicit ASCII (not `%a`, which follows the locale).
+Whether a match is a whole name is decided by the codepoint before it: after an
+operator or punctuation — `√sum(x)`, `2×f(x)`, `f∘g(x)` — the name is coloured;
+after a letter or a combining mark it is the tail of a longer identifier
+(`α_fit(`) and is left plain, because half a name is never coloured. A Julia
+macro (`@show(`) is the same case, and that rule is scoped to Julia so a
+decorator elsewhere keeps its own colour. A colour scheme that leaves a string
+or a comment group with no attributes of its own loses the protection those
+groups give, so call-shaped text inside such a literal is coloured. The
+`paints` cache is cleared when the colour scheme changes; a manual `:hi` after
+start-up is only noticed by the next scheme change. Inline spans are not
+affected; the pass runs on fenced blocks only.
 
 ## D16 — Routine agent activity is grey; red means error
 

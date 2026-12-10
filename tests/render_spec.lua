@@ -536,23 +536,39 @@ do
     return not has_group(d, 1, "HermesCall"), d
   end
 
-  local ok1, d1 = plain("y = 2×f(x)")
-  check("calls: nothing coloured after a unicode operator", ok1, table.concat(groups_at(d1, 1), ","))
+  -- a call after an operator is a call, whatever the operator's script
+  local d1 = display({ "```julia", "y = 2×f(x)", "```" })
+  local s1 = at(d1, 1, "f(")
+  check("calls: a call after a unicode operator is coloured",
+    s1 ~= nil and painted(d1, 1, s1, s1 + 1, "HermesCall") ~= nil,
+    table.concat(groups_at(d1, 1), ","))
 
-  local ok2 = plain("h = f∘g(x)")
-  check("calls: nothing coloured in a composition", ok2)
+  local d2 = display({ "```julia", "y = √sum(x)", "```" })
+  local s2 = at(d2, 1, "sum(")
+  check("calls: a call after √ is coloured",
+    s2 ~= nil and painted(d2, 1, s2, s2 + 3, "HermesCall") ~= nil)
 
-  local ok3 = plain("α_fit(x) = x")
-  check("calls: a non-ASCII identifier is not coloured in part", ok3)
+  local d3 = display({ "```julia", "h = f∘g(x)", "```" })
+  local s3 = at(d3, 1, "g(")
+  check("calls: a composition names the last function",
+    s3 ~= nil and painted(d3, 1, s3, s3 + 1, "HermesCall") ~= nil)
 
-  local ok4 = plain("@show(x)")
-  check("calls: a macro name is not coloured in part", ok4)
+  -- but half of a name is not a call
+  local ok4 = plain("α_fit(x) = x")
+  check("calls: a non-ASCII identifier is not coloured in part", ok4)
 
-  -- the same shapes with ASCII names are still picked up
-  local d5 = display({ "```julia", "y = 2*f(x)", "```" })
-  local s5 = at(d5, 1, "f(")
-  check("calls: an ASCII call after an operator is coloured",
-    s5 ~= nil and painted(d5, 1, s5, s5 + 1, "HermesCall") ~= nil)
+  local ok5 = plain("@show(x)")
+  check("calls: a julia macro name is not coloured in part", ok5)
+
+  -- the julia macro rule must not blank a decorator elsewhere: typescript's own
+  -- syntax colours @Component, and that colour has to survive
+  local d6 = display({ "```typescript", '@Component({ selector: "x" })', "```" })
+  local s6 = at(d6, 1, "@Component")
+  check("calls: a decorator outside julia keeps the engine's colour",
+    s6 ~= nil and painted(d6, 1, s6, s6 + #"@Component", "Special") ~= nil,
+    table.concat(groups_at(d6, 1), ","))
+  check("calls: a decorator is not half-coloured",
+    s6 ~= nil and painted(d6, 1, s6 + 1, s6 + #"@Component", "HermesCall") == nil)
 end
 
 do
