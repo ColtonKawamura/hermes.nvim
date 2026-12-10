@@ -2,6 +2,31 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D17 — Call names in a code block take the function colour
+
+**Decision:** after harvesting a fenced block's runs, the renderer colours the
+identifier before a `(` with `HermesCall` (linked to `Function`), skipping the
+name when the harvested runs already paint that byte — a string, a comment, a
+keyword, or a name the syntax file colours itself. Keywords that take a `(` are
+listed in `NOT_CALLS`. `paints()` decides whether a harvested run counts as
+"painted", because Vim's julia syntax tags every identifier with `juliaNone` /
+`juliaParBlock`, groups linked to nothing.
+**Why:** Colton, 2026-12-10 — "inside these code blocks, that's the correct
+color formatting though that seems like a lot of gray doesn't seem right". It
+was correct: the pane's runs equal the syntax engine's runs for the same lines
+in a real `.jl` file, verified byte for byte. The grey is the syntax file's own
+ceiling — `hi def link juliaFunctionCall juliaNone` — while his editor looks
+richer because treesitter's `@function.call` is on. The pane cannot use
+treesitter: R1 forbids third-party parsers.
+**Rejected:** turning on treesitter when a parser happens to be installed
+(breaks R1 and works on one machine only); colouring every identifier
+(indistinguishable from body text); colouring the `(` as well (it belongs to
+the punctuation the engine already handles).
+**Cost / boundary:** a heuristic — a call written with a space before `(` still
+matches, a name used as a value (`f = figure`) stays uncoloured, and a language
+that puts `(` after a type name could colour the type. Inline spans are not
+affected; the pass runs on fenced blocks only.
+
 ## D16 — Routine agent activity is grey; red means error
 
 **Decision:** `HermesTool` (thinking indicator, `▸` tool lines) no longer links

@@ -127,6 +127,8 @@ function M.define_highlights()
   set("HermesRule", { link = first_existing({ "Comment" }, "Comment") })
   set("HermesLink", { link = first_existing({ "Underlined" }, "Underlined") })
   set("HermesMath", { link = first_existing({ "Function" }, "Function"), bold = true })
+  -- a call site in a code block: Vim's julia syntax leaves these uncoloured
+  set("HermesCall", { link = first_existing({ "Function" }, "Function") })
   -- the model's thinking and tool calls: muted grey, never red — that colour
   -- is reserved for HermesError
   set("HermesTool", { fg = quiet_fg() })
@@ -139,6 +141,7 @@ function M.define_highlights()
   -- The chip and the quiet grey are computed *from* the colorscheme, so a
   -- colorscheme change has to recompute them (a link would have followed it
   -- on its own). Re-registering the group is what makes that idempotent.
+  paints_cache = {}   -- the answers depend on the scheme too
   local group = vim.api.nvim_create_augroup("hermes_highlights", { clear = true })
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = group,
@@ -408,6 +411,57 @@ end
 -- block level
 --------------------------------------------------------------------------
 
+-- Words that are followed by "(" without being calls.
+local NOT_CALLS = {
+  ["if"] = true, ["elseif"] = true, ["while"] = true, ["for"] = true,
+  ["function"] = true, ["return"] = true, ["catch"] = true, ["where"] = true,
+  ["struct"] = true, ["macro"] = true, ["using"] = true, ["import"] = true,
+  ["export"] = true, ["do"] = true, ["let"] = true, ["begin"] = true,
+  ["defined"] = true, ["sizeof"] = true,
+}
+
+--- `name(` call sites on one line of code, as 0-based start + byte length of
+--- the *name* (the "(" is left to the syntax engine).
+local function call_site(line)
+  local out = {}
+  local init = 1
+  while true do
+    local s, e, name = line:find("([%a_][%w_]*%!?)%s*%(", init)
+    if not s then break end
+    if not NOT_CALLS[name] then out[#out + 1] = { s - 1, #name } end
+    init = e + 1
+  end
+  return out
+end
+
+-- Does a harvested group actually paint? Vim's julia syntax marks every
+-- identifier with juliaNone / juliaParBlock, which are linked to nothing, so a
+-- run only "covers" a name when its group has some attribute of its own.
+local paints_cache = {}
+
+local function paints(group)
+  local v = paints_cache[group]
+  if v == nil then
+    local ok, h = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
+    v = ok and type(h) == "table"
+      and (h.fg ~= nil or h.bg ~= nil or h.bold ~= nil or h.italic ~= nil
+        or h.underline ~= nil or h.reverse ~= nil) or false
+    paints_cache[group] = v
+  end
+  return v
+end
+
+--- Is this byte range already painted by the syntax engine (a string, a
+--- comment, a keyword, an operator)? Then it is not a call site to colour.
+local function covered(runs, row, s, e)
+  for _, r in ipairs(runs) do
+    if r.row == row and r.col < e and r.end_col > s and paints(r.group) then
+      return true
+    end
+  end
+  return false
+end
+
 --- Find the fence that closes the block starting at `from`, skipping nested
 --- ```lang blocks (models wrap whole answers in ```markdown).
 local function find_fence_close(lines, from)
@@ -507,6 +561,20 @@ function M.to_display(src, opts)
             ops[#ops + 1] = {
               row = first_row + run.row, s = run.col + 2, e = run.end_col + 2, g = run.group,
             }
+          end
+          -- Call sites: Vim's julia syntax links juliaFunctionCall to
+          -- juliaNone, so `figure(...)` and `lines!(...)` are body-coloured
+          -- there. Colour the name before a "(" unless the syntax engine
+          -- already found a group for it (a string, a comment, a keyword).
+          for row, code_line in ipairs(body) do
+            for _, span in ipairs(call_site(code_line)) do
+              local s, e = span[1], span[1] + span[2]
+              if not covered(runs, row - 1, s, e) then
+                ops[#ops + 1] = {
+                  row = first_row + row - 1, s = s + 2, e = e + 2, g = "HermesCall",
+                }
+              end
+            end
           end
         end
         emit(bar(width - 1, "╰"), "HermesCodeBorder")

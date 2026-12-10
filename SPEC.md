@@ -61,6 +61,11 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
 Fenced blocks are drawn as a box with the language in the top border and are
 syntax-highlighted by Neovim's own `syntax/` files for whatever language is
 requested and supported. A block that is still streaming is drawn unclosed.
+- A call name — the identifier before a `(` — is drawn with the function
+  colour, because Vim's syntax files leave call sites uncoloured in several
+  languages (Julia's links `juliaFunctionCall` to `juliaNone`). Only names the
+  syntax engine paints nothing on are coloured: a keyword, a string, a comment
+  and a name the engine already colours keep their own colour.
 
 ## R7 — LaTeX
 

@@ -11,7 +11,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
-| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, math); the pane's highlight groups, two of them computed from the scheme |
+| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math); the pane's highlight groups, two of them computed from the scheme |
 | `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
 | `typeset.lua` | LaTeX → allowlist → sandboxed tectonic → sips → PNG cache; sent inline (t=d) with Kitty placeholders (D12) |
@@ -163,6 +163,15 @@ reason (`error.data.details`) and is shown, not swallowed.
     the hue dropped, only brightness kept — and recomputed on `ColorScheme`,
     which a link would have followed for free. Every other `Hermes*` group
     still links, so the pane inherits the rest of the scheme.
+
+16. **A call-site colour is layered on the harvested runs, and only where the
+    engine paints nothing.** Vim's julia syntax gives every identifier a group
+    (`juliaNone`, `juliaParBlock`) that is linked to nothing, so testing "is a
+    run present here" skipped every call. `paints()` answers whether a group
+    has an attribute of its own; a run that only exists to say "plain" does not
+    stop the call pass, while a string, a comment or a keyword does. The answer
+    is cached and the cache is cleared in `define_highlights`, because it
+    depends on the colorscheme.
 
 ## Where the zero-dependency rule is enforced
 

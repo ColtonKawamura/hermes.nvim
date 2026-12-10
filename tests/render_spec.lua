@@ -438,6 +438,79 @@ do
 end
 
 --------------------------------------------------------------------------
+-- code blocks: call names take the function colour
+--------------------------------------------------------------------------
+
+local function ops_on_row(d, row)
+  local out = {}
+  for _, op in ipairs(d.ops) do
+    if op.row == row then out[#out + 1] = op end
+  end
+  return out
+end
+
+--- Is the byte range [s, e) of `row` painted with `group`?
+local function painted(d, row, s, e, group)
+  for _, op in ipairs(ops_on_row(d, row)) do
+    if op.g == group and op.s <= s and op.e >= e then return op end
+  end
+  return nil
+end
+
+--- 1-based byte offset of `needle` on a display row.
+local function at(d, row, needle)
+  local col = d.lines[row + 1]:find(needle, 1, true)
+  return col and (col - 1) or nil
+end
+
+do
+  local d = display({ "```julia", "fig = figure(w=1)", "```" })
+  local row = 1 -- the fence frame, then the body
+  local s = at(d, row, "figure")
+  check("calls: the name before ( is found", s ~= nil, d.lines[row + 1])
+  check("calls: a call name takes the function colour",
+    s ~= nil and painted(d, row, s, s + #"figure", "HermesCall") ~= nil)
+  check("calls: only the name is coloured, not the (",
+    s ~= nil and painted(d, row, s + #"figure", s + #"figure" + 1, "HermesCall") == nil)
+end
+
+do
+  -- a keyword before "(" is not a call, and a string is not touched
+  local d = display({ "```julia", 'if (x) a("f(y)")', "```" })
+  local row = 1
+  local ks = at(d, row, "if")
+  check("calls: a keyword is not a call",
+    ks ~= nil and painted(d, row, ks, ks + 2, "HermesCall") == nil,
+    table.concat(groups_at(d, row), ","))
+  local qs = at(d, row, "f(y)")
+  check("calls: a call inside a string stays a string",
+    qs ~= nil and painted(d, row, qs, qs + 1, "HermesCall") == nil)
+  -- but the real call on the same row is coloured
+  local as = at(d, row, "a(")
+  check("calls: the call next to them is still coloured",
+    as ~= nil and painted(d, row, as, as + 1, "HermesCall") ~= nil)
+end
+
+do
+  -- where the syntax engine already paints the name, its colour wins
+  local d = display({ "```python", "def f(x):", "    return g(x)", "```" })
+  local row = 1
+  local fs = at(d, row, "f(")
+  check("calls: the engine's own colour wins over the call pass",
+    fs ~= nil and painted(d, row, fs, fs + 1, "Function") ~= nil and painted(d, row, fs, fs + 1, "HermesCall") == nil)
+  local row2 = 2
+  local gs = at(d, row2, "g(")
+  check("calls: an uncoloured call in the same block is picked up",
+    gs ~= nil and painted(d, row2, gs, gs + 1, "HermesCall") ~= nil)
+end
+
+do
+  -- inline code is not a block: no call pass there
+  local d = display({ "call `figure(w=1)` now" })
+  check("calls: an inline span gets no call colour", not has_group(d, 0, "HermesCall"))
+end
+
+--------------------------------------------------------------------------
 -- colours: grey chip, grey tool lines, red kept for errors
 --------------------------------------------------------------------------
 
