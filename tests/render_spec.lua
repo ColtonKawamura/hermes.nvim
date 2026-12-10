@@ -529,6 +529,22 @@ do
 end
 
 do
+  -- a unicode operator must not be swallowed into the name
+  local d = display({ "```julia", "y = 2×f(x)", "```" })
+  local s = at(d, 1, "f(")
+  check("calls: a call after a unicode operator keeps its own span",
+    s ~= nil and painted(d, 1, s, s + 1, "HermesCall") ~= nil)
+  local op = at(d, 1, "×")
+  check("calls: the operator itself is not a call name",
+    op ~= nil and painted(d, 1, op, op + 2, "HermesCall") == nil)
+
+  local d2 = display({ "```julia", "h = f∘g(x)", "```" })
+  local gs = at(d2, 1, "g(")
+  check("calls: a composition names the last function",
+    gs ~= nil and painted(d2, 1, gs, gs + 1, "HermesCall") ~= nil)
+end
+
+do
   -- paints() is scheme-dependent, so the cache has to be cleared by
   -- define_highlights; and a group that resolves to Normal is still plain
   local function calls_coloured()
@@ -537,19 +553,28 @@ do
     return s ~= nil and painted(d, 1, s, s + #"figure", "HermesCall") ~= nil
   end
 
+  local was = vim.api.nvim_get_hl(0, { name = "juliaNone", link = false })
+
   check("calls: a call is coloured with the default groups", calls_coloured())
 
+  -- cached under the painted answer…
   vim.api.nvim_set_hl(0, "juliaNone", { fg = 0x112233 })
   render.define_highlights()
   check("calls: a painted plain group protects the name", not calls_coloured())
 
+  -- …then cleared: without the cache reset this would stay uncoloured
+  vim.api.nvim_set_hl(0, "juliaNone", {})
+  render.define_highlights()
+  check("calls: the cache follows the scheme back", calls_coloured())
+
+  -- a syntax file that links its plain group to Normal changes nothing
   vim.api.nvim_set_hl(0, "juliaNone", { link = "Normal" })
   render.define_highlights()
   check("calls: a group linked to Normal is still plain", calls_coloured())
 
-  vim.api.nvim_set_hl(0, "juliaNone", {})
+  -- leave the syntax group as the rest of the suite found it
+  vim.api.nvim_set_hl(0, "juliaNone", was)
   render.define_highlights()
-  check("calls: the cache follows the scheme back", calls_coloured())
 end
 
 --------------------------------------------------------------------------

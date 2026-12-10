@@ -456,10 +456,11 @@ local NOT_CALLS = {
   ["defined"] = true, ["sizeof"] = true,
 }
 
--- A name may start with any letter, including the UTF-8 bytes above 127, so
--- that `α(x)` and `café(x)` are found too.
-local HIGH = string.char(128) .. "-" .. string.char(255)
-local NAME = "[" .. string.char(0x25) .. "a_" .. HIGH .. "][" .. string.char(0x25) .. "w_" .. HIGH .. "]*%!?"
+-- ASCII names only. A byte class that also accepted 128-255 swallowed Julia's
+-- operators: `2×f(x)` matched `×f` as one name, and `f∘g(x)` matched the whole
+-- thing. A name in Greek or accented letters therefore stays plain, which is
+-- the harmless direction — an uncoloured call, never a coloured operator.
+local NAME = "[%a_][%w_]*%!?"
 
 --- `name(` call sites on one line of code, as 0-based start + byte length of
 --- the *name* (the "(" is left to the syntax engine).

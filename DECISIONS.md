@@ -26,10 +26,12 @@ treesitter: R1 forbids third-party parsers.
 (breaks R1 and works on one machine only); colouring every identifier
 (indistinguishable from body text); colouring the `(` as well (it belongs to
 the punctuation the engine already handles).
-**Cost / boundary:** a heuristic — a call written with a space before `(` still
-matches, a name used as a value (`f = figure`) stays uncoloured, and a language
-that puts `(` after a type name could colour the type. Inline spans are not
-affected; the pass runs on fenced blocks only.
+**Cost / boundary:** a heuristic — a name used as a value (`f = figure`) stays
+uncoloured, and a language that puts `(` after a type name could colour the
+type. Names are matched in ASCII only: a class that also took the bytes above
+127 swallowed Julia's operators (`2×f(x)` matched `×f` as one name), so a call
+spelled in Greek or with accents stays plain — the harmless direction. Inline
+spans are not affected; the pass runs on fenced blocks only.
 
 ## D16 — Routine agent activity is grey; red means error
 

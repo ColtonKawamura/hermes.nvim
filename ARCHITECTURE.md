@@ -106,7 +106,9 @@ reason (`error.data.details`) and is shown, not swallowed.
 5. **Code highlighting needs a window and the *current* buffer.** `synID()`
    answers for the current buffer, and the syntax engine only parses buffers
    attached to a window — `vim.api.nvim_buf_call()` is enough and works
-   headless. Runs are cached by `(language, text)`.
+   headless. Runs are cached by `(language, text)`; an empty harvest is not
+   cached, because "no runs" can mean the buffer was not attached yet, and a
+   cached empty would leave that code plain for the rest of the session.
 6. **The transport is `vim.uv.spawn`.** `vim.fn.jobstart` + `chansend` delivers
    stdin only to a child already blocked in `read()`; an agent that boots first
    never sees the bytes. libuv pipes are deterministic.
@@ -165,7 +167,7 @@ reason (`error.data.details`) and is shown, not swallowed.
     still links, so the pane inherits the rest of the scheme.
 
 16. **A call-site colour is layered on the harvested runs, and only where the
-    engine paints something different from the body text.** Vim's julia syntax
+    engine paints something different from `Normal`.** Vim's julia syntax
     gives every identifier a group (`juliaNone`, `juliaParBlock`) linked to
     nothing, so testing "is a run present here" skipped every call. `paints()`
     asks whether a group sets an attribute that differs from `Normal`'s —

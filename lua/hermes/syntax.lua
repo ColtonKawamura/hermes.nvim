@@ -129,11 +129,16 @@ function M.runs(lang, lines)
     end
   end)
 
-  run_cache[key] = runs
-  run_cache_order[#run_cache_order + 1] = key
-  if #run_cache_order > CACHE_MAX then
-    local oldest = table.remove(run_cache_order, 1)
-    run_cache[oldest] = nil
+  -- An empty result is not cached: it can mean the buffer was not attached to
+  -- anything yet, and a cached empty would leave that text unhighlighted for
+  -- the rest of the session (the pane's call-site pass reads it, too).
+  if #runs > 0 then
+    run_cache[key] = runs
+    run_cache_order[#run_cache_order + 1] = key
+    if #run_cache_order > CACHE_MAX then
+      local oldest = table.remove(run_cache_order, 1)
+      run_cache[oldest] = nil
+    end
   end
   return runs
 end
