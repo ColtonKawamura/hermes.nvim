@@ -30,8 +30,14 @@ the punctuation the engine already handles).
 uncoloured, and a language that puts `(` after a type name could colour the
 type. Names are matched in ASCII only: a class that also took the bytes above
 127 swallowed Julia's operators (`2×f(x)` matched `×f` as one name), so a call
-spelled in Greek or with accents stays plain — the harmless direction. Inline
-spans are not affected; the pass runs on fenced blocks only.
+spelled in Greek or with accents stays plain — the harmless direction — and a
+name that follows a byte it cannot classify (`α_fit`, `@show`) is left alone
+rather than half-coloured. A colour scheme that leaves a string or a comment
+group with no attributes of its own loses the protection those groups give, so
+call-shaped text inside such a literal is coloured. The `paints` cache is
+cleared when the colour scheme changes; a manual `:hi` after start-up is only
+noticed by the next scheme change. Inline spans are not affected; the pass runs
+on fenced blocks only.
 
 ## D16 — Routine agent activity is grey; red means error
 

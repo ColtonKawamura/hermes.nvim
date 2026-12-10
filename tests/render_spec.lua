@@ -529,19 +529,30 @@ do
 end
 
 do
-  -- a unicode operator must not be swallowed into the name
-  local d = display({ "```julia", "y = 2×f(x)", "```" })
-  local s = at(d, 1, "f(")
-  check("calls: a call after a unicode operator keeps its own span",
-    s ~= nil and painted(d, 1, s, s + 1, "HermesCall") ~= nil)
-  local op = at(d, 1, "×")
-  check("calls: the operator itself is not a call name",
-    op ~= nil and painted(d, 1, op, op + 2, "HermesCall") == nil)
+  -- A byte we cannot classify before the name means "unknown identifier", so
+  -- nothing is coloured: never half a name, never an operator.
+  local function plain(code)
+    local d = display({ "```julia", code, "```" })
+    return not has_group(d, 1, "HermesCall"), d
+  end
 
-  local d2 = display({ "```julia", "h = f∘g(x)", "```" })
-  local gs = at(d2, 1, "g(")
-  check("calls: a composition names the last function",
-    gs ~= nil and painted(d2, 1, gs, gs + 1, "HermesCall") ~= nil)
+  local ok1, d1 = plain("y = 2×f(x)")
+  check("calls: nothing coloured after a unicode operator", ok1, table.concat(groups_at(d1, 1), ","))
+
+  local ok2 = plain("h = f∘g(x)")
+  check("calls: nothing coloured in a composition", ok2)
+
+  local ok3 = plain("α_fit(x) = x")
+  check("calls: a non-ASCII identifier is not coloured in part", ok3)
+
+  local ok4 = plain("@show(x)")
+  check("calls: a macro name is not coloured in part", ok4)
+
+  -- the same shapes with ASCII names are still picked up
+  local d5 = display({ "```julia", "y = 2*f(x)", "```" })
+  local s5 = at(d5, 1, "f(")
+  check("calls: an ASCII call after an operator is coloured",
+    s5 ~= nil and painted(d5, 1, s5, s5 + 1, "HermesCall") ~= nil)
 end
 
 do
@@ -553,7 +564,9 @@ do
     return s ~= nil and painted(d, 1, s, s + #"figure", "HermesCall") ~= nil
   end
 
-  local was = vim.api.nvim_get_hl(0, { name = "juliaNone", link = false })
+  -- saved with links kept: restoring a resolved table would turn a link into
+  -- explicit attributes and change the group for whatever runs next
+  local was = vim.api.nvim_get_hl(0, { name = "juliaNone", link = true })
 
   check("calls: a call is coloured with the default groups", calls_coloured())
 

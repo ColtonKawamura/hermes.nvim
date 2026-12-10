@@ -448,18 +448,27 @@ end
 --------------------------------------------------------------------------
 
 -- Words that are followed by "(" without being calls.
+-- `in` is deliberately absent: it is a function in Julia, and a keyword only in
+-- languages whose syntax engine paints it anyway.
 local NOT_CALLS = {
   ["if"] = true, ["elseif"] = true, ["while"] = true, ["for"] = true,
   ["function"] = true, ["return"] = true, ["catch"] = true, ["where"] = true,
   ["struct"] = true, ["macro"] = true, ["using"] = true, ["import"] = true,
   ["export"] = true, ["do"] = true, ["let"] = true, ["begin"] = true,
   ["defined"] = true, ["sizeof"] = true,
+  -- python words that can stand before a "(" and are not function names. The
+  -- statement keywords (if, elif, class, def, ...) are left out on purpose:
+  -- every syntax file paints those, so covered() already protects them.
+  ["not"] = true, ["and"] = true, ["or"] = true, ["is"] = true,
+  ["await"] = true, ["yield"] = true, ["lambda"] = true,
 }
 
 -- ASCII names only. A byte class that also accepted 128-255 swallowed Julia's
 -- operators: `2×f(x)` matched `×f` as one name, and `f∘g(x)` matched the whole
--- thing. A name in Greek or accented letters therefore stays plain, which is
--- the harmless direction — an uncoloured call, never a coloured operator.
+-- thing. Names are therefore matched in ASCII, and a name that follows a byte
+-- we cannot classify — part of `α_fit`, or a macro's `@` — is left plain,
+-- which is the harmless direction: an uncoloured call, never a coloured
+-- operator or half an identifier.
 local NAME = "[%a_][%w_]*%!?"
 
 --- `name(` call sites on one line of code, as 0-based start + byte length of
@@ -470,7 +479,13 @@ local function call_site(line)
   while true do
     local s, e, name = line:find("(" .. NAME .. ")%s*%(", init)
     if not s then break end
-    if not NOT_CALLS[name] then out[#out + 1] = { s - 1, #name } end
+    -- The byte before the match tells whether this is a whole name: `α_fit(`
+    -- starts mid-identifier, and `@show(` is a macro. Colour neither.
+    local prev = s > 1 and line:sub(s - 1, s - 1) or ""
+    local prev_byte = prev ~= "" and prev:byte() or 0
+    if prev ~= "@" and prev_byte < 0x80 and not NOT_CALLS[name] then
+      out[#out + 1] = { s - 1, #name }
+    end
     init = e + 1
   end
   return out
