@@ -510,6 +510,48 @@ do
   check("calls: an inline span gets no call colour", not has_group(d, 0, "HermesCall"))
 end
 
+do
+  -- an engine-painted keyword that is NOT in NOT_CALLS still keeps its colour
+  local d = display({ "```python", "if a():", "    pass", "elif (b):", "    pass", "```" })
+  local _, row = find_line(d, function(l) return l:find("elif", 1, true) ~= nil end)
+  local es = row and at(d, row - 1, "elif")
+  check("calls: the engine's own colour is not overridden",
+    es ~= nil and painted(d, row - 1, es, es + 4, "HermesCall") == nil,
+    row and table.concat(groups_at(d, row - 1), ","))
+end
+
+do
+  -- a fence the engine cannot parse gets no call colour: nothing tells a call
+  -- from a word inside a string there
+  local d = display({ "```", "print('g(1)')", "```" })
+  check("calls: an unparsed block stays plain", not has_group(d, 1, "HermesCall"),
+    table.concat(groups_at(d, 1), ","))
+end
+
+do
+  -- paints() is scheme-dependent, so the cache has to be cleared by
+  -- define_highlights; and a group that resolves to Normal is still plain
+  local function calls_coloured()
+    local d = display({ "```julia", "fig = figure(w=1)", "```" })
+    local s = at(d, 1, "figure")
+    return s ~= nil and painted(d, 1, s, s + #"figure", "HermesCall") ~= nil
+  end
+
+  check("calls: a call is coloured with the default groups", calls_coloured())
+
+  vim.api.nvim_set_hl(0, "juliaNone", { fg = 0x112233 })
+  render.define_highlights()
+  check("calls: a painted plain group protects the name", not calls_coloured())
+
+  vim.api.nvim_set_hl(0, "juliaNone", { link = "Normal" })
+  render.define_highlights()
+  check("calls: a group linked to Normal is still plain", calls_coloured())
+
+  vim.api.nvim_set_hl(0, "juliaNone", {})
+  render.define_highlights()
+  check("calls: the cache follows the scheme back", calls_coloured())
+end
+
 --------------------------------------------------------------------------
 -- colours: grey chip, grey tool lines, red kept for errors
 --------------------------------------------------------------------------

@@ -108,6 +108,42 @@ local function quiet_fg()
   return grey(vim.o.background == "light" and 0.45 or 0.62)
 end
 
+-- Which attributes count as "this group paints something".
+local PAINT_ATTRS = {
+  "fg", "bg", "sp", "ctermfg", "ctermbg", "bold", "italic", "underline",
+  "undercurl", "underdouble", "underdotted", "underdashed", "strikethrough",
+  "reverse", "standout", "nocombine",
+}
+
+-- Does a harvested group paint anything of its own? Vim's julia syntax marks
+-- every identifier with juliaNone / juliaParBlock, which change nothing, so "a
+-- run is here" is not "a colour is here". A group counts only when an
+-- attribute it sets differs from Normal's — nvim_get_hl(link = false) resolves
+-- links, so a syntax file that links its plain group to Normal still reads as
+-- plain. The answer depends on the colorscheme, so define_highlights clears it.
+local paints_cache = {}
+
+local function paints(group)
+  local v = paints_cache[group]
+  if v == nil then
+    local ok, h = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
+    local okn, n = pcall(vim.api.nvim_get_hl, 0, { name = "Normal", link = false })
+    local same_as_normal = okn and type(n) == "table"
+    v = false
+    if ok and type(h) == "table" then
+      for _, k in ipairs(PAINT_ATTRS) do
+        local hv = h[k]
+        if hv ~= nil and hv ~= false and (not same_as_normal or hv ~= n[k]) then
+          v = true
+          break
+        end
+      end
+    end
+    paints_cache[group] = v
+  end
+  return v
+end
+
 function M.define_highlights()
   local function set(name, spec)
     vim.api.nvim_set_hl(0, name, vim.tbl_extend("force", { default = true }, spec))
@@ -420,13 +456,18 @@ local NOT_CALLS = {
   ["defined"] = true, ["sizeof"] = true,
 }
 
+-- A name may start with any letter, including the UTF-8 bytes above 127, so
+-- that `α(x)` and `café(x)` are found too.
+local HIGH = string.char(128) .. "-" .. string.char(255)
+local NAME = "[" .. string.char(0x25) .. "a_" .. HIGH .. "][" .. string.char(0x25) .. "w_" .. HIGH .. "]*%!?"
+
 --- `name(` call sites on one line of code, as 0-based start + byte length of
 --- the *name* (the "(" is left to the syntax engine).
 local function call_site(line)
   local out = {}
   local init = 1
   while true do
-    local s, e, name = line:find("([%a_][%w_]*%!?)%s*%(", init)
+    local s, e, name = line:find("(" .. NAME .. ")%s*%(", init)
     if not s then break end
     if not NOT_CALLS[name] then out[#out + 1] = { s - 1, #name } end
     init = e + 1
@@ -434,30 +475,11 @@ local function call_site(line)
   return out
 end
 
--- Does a harvested group actually paint? Vim's julia syntax marks every
--- identifier with juliaNone / juliaParBlock, which are linked to nothing, so a
--- run only "covers" a name when its group has some attribute of its own.
-local paints_cache = {}
-
-local function paints(group)
-  local v = paints_cache[group]
-  if v == nil then
-    local ok, h = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
-    v = ok and type(h) == "table"
-      and (h.fg ~= nil or h.bg ~= nil or h.bold ~= nil or h.italic ~= nil
-        or h.underline ~= nil or h.reverse ~= nil) or false
-    paints_cache[group] = v
-  end
-  return v
-end
-
 --- Is this byte range already painted by the syntax engine (a string, a
 --- comment, a keyword, an operator)? Then it is not a call site to colour.
-local function covered(runs, row, s, e)
-  for _, r in ipairs(runs) do
-    if r.row == row and r.col < e and r.end_col > s and paints(r.group) then
-      return true
-    end
+local function covered(by_row, row, s, e)
+  for _, r in ipairs(by_row[row] or {}) do
+    if r.col < e and r.end_col > s and paints(r.group) then return true end
   end
   return false
 end
@@ -566,13 +588,22 @@ function M.to_display(src, opts)
           -- juliaNone, so `figure(...)` and `lines!(...)` are body-coloured
           -- there. Colour the name before a "(" unless the syntax engine
           -- already found a group for it (a string, a comment, a keyword).
-          for row, code_line in ipairs(body) do
-            for _, span in ipairs(call_site(code_line)) do
-              local s, e = span[1], span[1] + span[2]
-              if not covered(runs, row - 1, s, e) then
-                ops[#ops + 1] = {
-                  row = first_row + row - 1, s = s + 2, e = e + 2, g = "HermesCall",
-                }
+          -- Only for a block the engine actually parsed: with no runs at all
+          -- there is no way to tell a call from a word inside a string.
+          if #runs > 0 then
+            local by_row = {}
+            for _, run in ipairs(runs) do
+              by_row[run.row] = by_row[run.row] or {}
+              table.insert(by_row[run.row], run)
+            end
+            for row, code_line in ipairs(body) do
+              for _, span in ipairs(call_site(code_line)) do
+                local s, e = span[1], span[1] + span[2]
+                if not covered(by_row, row - 1, s, e) then
+                  ops[#ops + 1] = {
+                    row = first_row + row - 1, s = s + 2, e = e + 2, g = "HermesCall",
+                  }
+                end
               end
             end
           end

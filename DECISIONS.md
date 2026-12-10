@@ -9,8 +9,12 @@ identifier before a `(` with `HermesCall` (linked to `Function`), skipping the
 name when the harvested runs already paint that byte — a string, a comment, a
 keyword, or a name the syntax file colours itself. Keywords that take a `(` are
 listed in `NOT_CALLS`. `paints()` decides whether a harvested run counts as
-"painted", because Vim's julia syntax tags every identifier with `juliaNone` /
-`juliaParBlock`, groups linked to nothing.
+"painted": Vim's julia syntax tags every identifier with `juliaNone` /
+`juliaParBlock`, groups linked to nothing, so a run counts only when it sets an
+attribute that differs from `Normal`'s. A block the engine produced no runs for
+gets no call colour at all. The pass is always on — there is no `setup()`
+option for it, unlike `inline_code_syntax`, because it only ever adds the
+colour the syntax engine already gives calls in other languages.
 **Why:** Colton, 2026-12-10 — "inside these code blocks, that's the correct
 color formatting though that seems like a lot of gray doesn't seem right". It
 was correct: the pane's runs equal the syntax engine's runs for the same lines

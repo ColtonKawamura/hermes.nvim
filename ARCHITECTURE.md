@@ -165,13 +165,18 @@ reason (`error.data.details`) and is shown, not swallowed.
     still links, so the pane inherits the rest of the scheme.
 
 16. **A call-site colour is layered on the harvested runs, and only where the
-    engine paints nothing.** Vim's julia syntax gives every identifier a group
-    (`juliaNone`, `juliaParBlock`) that is linked to nothing, so testing "is a
-    run present here" skipped every call. `paints()` answers whether a group
-    has an attribute of its own; a run that only exists to say "plain" does not
-    stop the call pass, while a string, a comment or a keyword does. The answer
-    is cached and the cache is cleared in `define_highlights`, because it
-    depends on the colorscheme.
+    engine paints something different from the body text.** Vim's julia syntax
+    gives every identifier a group (`juliaNone`, `juliaParBlock`) linked to
+    nothing, so testing "is a run present here" skipped every call. `paints()`
+    asks whether a group sets an attribute that differs from `Normal`'s —
+    `nvim_get_hl(link = false)` resolves links, so a syntax file that links its
+    plain group to `Normal` still reads as plain, while a string, a comment or a
+    keyword does not. The answer depends on the colorscheme, so `paints_cache`
+    is a module-local declared **above** `define_highlights` (a `local` declared
+    below it would leave the reset writing a global) and `define_highlights`
+    clears it. Runs are indexed by row once per block, and a block the engine
+    produced no runs for gets no call colour at all: without syntax there is no
+    way to tell a call from a word inside a string.
 
 ## Where the zero-dependency rule is enforced
 
