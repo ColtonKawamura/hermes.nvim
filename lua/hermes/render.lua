@@ -33,6 +33,77 @@ local function first_existing(candidates, fallback)
   return fallback
 end
 
+--------------------------------------------------------------------------
+-- colours, derived from the user's colorscheme (nothing hard-coded)
+--------------------------------------------------------------------------
+
+-- Two groups cannot be links: inline code's chip and the quiet grey the tool
+-- lines use. A link follows whatever the scheme says, and in a vivid scheme
+-- that is a yellow-on-green block and the scheme's alert orange — the two
+-- things Colton asked to change. So they are computed from the scheme's own
+-- colours instead: a neutral grey, so it stays grey in any colorscheme.
+
+--- A group's own attributes (links followed); nil when nobody defined it.
+local function hl_of(name)
+  local ok, h = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
+  if not ok or type(h) ~= "table" then return nil end
+  return h
+end
+
+local function channels(n)
+  return math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256
+end
+
+local function pack(r, g, b)
+  local function c(v) return math.min(255, math.max(0, math.floor(v + 0.5))) end
+  return c(r) * 65536 + c(g) * 256 + c(b)
+end
+
+local function luma(r, g, b) return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 end
+
+--- A neutral grey of brightness l (0..1): the scheme's hue dropped, so a grey
+--- chip and grey tool lines read as grey whatever tint the scheme's surfaces
+--- carry.
+local function grey(l)
+  local v = l * 255
+  return pack(v, v, v)
+end
+
+--- The surface the pane is drawn on. A transparent colorscheme leaves `Normal`
+--- without a bg, so the float window's colour stands in for the terminal's.
+local function canvas_bg()
+  for _, name in ipairs({ "Normal", "NormalFloat", "Pmenu" }) do
+    local h = hl_of(name)
+    if h and h.bg then return h.bg end
+  end
+  return vim.o.background == "light" and 0xffffff or 0x000000
+end
+
+--- Inline code is a dark grey chip: the canvas lifted (lowered on a light
+--- scheme) just far enough to separate from the background, leaving the syntax
+--- colours drawn on top of it readable.
+local function chip_bg()
+  local r, g, b = channels(canvas_bg())
+  local lift = vim.o.background == "light" and -0.14 or 0.14
+  return grey(math.max(0, math.min(1, luma(r, g, b) + lift)))
+end
+
+--- Tool lines and thinking are muted: red/orange is reserved for errors
+--- (HermesError), so nothing routine may borrow the scheme's alert colour.
+local function quiet_fg()
+  local comment = hl_of("Comment")
+  if comment and comment.fg then
+    local r, g, b = channels(comment.fg)
+    return grey(luma(r, g, b))
+  end
+  local normal = hl_of("Normal")
+  if normal and normal.fg then
+    local r, g, b = channels(normal.fg)
+    return grey(luma(r, g, b) * 0.8)
+  end
+  return grey(vim.o.background == "light" and 0.45 or 0.62)
+end
+
 function M.define_highlights()
   local function set(name, spec)
     vim.api.nvim_set_hl(0, name, vim.tbl_extend("force", { default = true }, spec))
@@ -43,19 +114,33 @@ function M.define_highlights()
   set("HermesBold", { bold = true })
   set("HermesItalic", { italic = true })
   set("HermesStrike", { strikethrough = true })
-  set("HermesCode", { link = first_existing({ "@markup.raw.markdown_inline", "@string" }, "String") })
+  -- a grey chip, not the scheme's raw markup colour (yellow on green in a
+  -- vivid scheme); syntax colours are drawn on top of it
+  set("HermesCode", { bg = chip_bg() })
   set("HermesCodeBorder", { link = first_existing({ "Comment" }, "Comment") })
   set("HermesBullet", { link = first_existing({ "Special" }, "Special") })
   set("HermesQuote", { link = first_existing({ "Comment" }, "Comment"), italic = true })
   set("HermesRule", { link = first_existing({ "Comment" }, "Comment") })
   set("HermesLink", { link = first_existing({ "Underlined" }, "Underlined") })
   set("HermesMath", { link = first_existing({ "Function" }, "Function"), bold = true })
-  set("HermesTool", { link = first_existing({ "Special" }, "Special") })
+  -- the model's thinking and tool calls: muted grey, never red — that colour
+  -- is reserved for HermesError
+  set("HermesTool", { fg = quiet_fg() })
   set("HermesDim", { link = first_existing({ "Comment" }, "Comment") })
   set("HermesProjectName", { link = first_existing({ "Title" }, "Title"), bold = true })
   set("HermesProjectWarn", { link = first_existing({ "DiagnosticWarn" }, "WarningMsg") })
   set("HermesModel", { link = first_existing({ "Special" }, "Special") })
   set("HermesError", { link = first_existing({ "DiagnosticError" }, "ErrorMsg") })
+
+  -- The chip and the quiet grey are computed *from* the colorscheme, so a
+  -- colorscheme change has to recompute them (a link would have followed it
+  -- on its own). Re-registering the group is what makes that idempotent.
+  local group = vim.api.nvim_create_augroup("hermes_highlights", { clear = true })
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = group,
+    desc = "hermes: recompute the pane's derived colours",
+    callback = function() M.define_highlights() end,
+  })
 end
 
 --------------------------------------------------------------------------
@@ -270,6 +355,16 @@ local function inline_into(ctx, line, out, spans, links, base)
         spans[#spans + 1] = { s = start, e = n, g = "HermesLink" }
       else
         link_in(body, start)
+        -- Syntax colours for the span, from the language being read (the file
+        -- in the code window). A span that resolved to a file stays plain: it
+        -- is already an underlined link, and a path is not a snippet.
+        if ctx.lang then
+          for _, run in ipairs(syntax.runs(ctx.lang, { body })) do
+            if run.end_col > run.col then
+              spans[#spans + 1] = { s = start + run.col, e = start + run.end_col, g = run.group }
+            end
+          end
+        end
       end
     elseif STYLE_GROUP[tok.kind] then
       n = inline_into(ctx, line:sub(tok.cs, tok.ce), out, spans, links, n)
@@ -337,6 +432,16 @@ function M.to_display(src, opts)
   -- Relative targets in the transcript mean "relative to the chat's project",
   -- not to Neovim's global cwd.
   local ctx = { cwd = opts.cwd or vim.fn.getcwd(), links = {} }
+  -- Inline code spans carry no language tag, so it has to be inferred, in this
+  -- order: the nearest fenced block above the span (the answer's own language,
+  -- the strongest hint), else opts.lang — the filetype of the file in the code
+  -- window, i.e. the language being read. syntax.resolve() drops anything
+  -- Neovim has no syntax file for.
+  local file_lang
+  if opts.inline_syntax ~= false and opts.lang and opts.lang ~= "" then
+    file_lang = syntax.resolve(opts.lang)
+  end
+  local fenced_lang
 
   local function emit(text, group)
     lines[#lines + 1] = text
@@ -371,6 +476,9 @@ function M.to_display(src, opts)
   while i <= #src do
     local line = src[i]
     local fence_lang = line:match("^%s*```%s*([%w_+.%-]*)[ ]*$")
+    -- a span's language is decided per line: a fence earlier in the same
+    -- answer outranks the file being read
+    ctx.lang = fenced_lang or file_lang
 
     if fence_lang then
       local j = find_fence_close(src, i + 1)
@@ -397,6 +505,10 @@ function M.to_display(src, opts)
           end
         end
         emit(bar(width - 1, "╰"), "HermesCodeBorder")
+        -- inline spans below this block are read as the same language
+        if fence_lang ~= "" then
+          fenced_lang = syntax.resolve(fence_lang) or fenced_lang
+        end
         i = closed and (j + 1) or (#src + 1)
       end
 

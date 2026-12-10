@@ -18,6 +18,7 @@
 --     },
 --     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
 --     markers = nil,                   -- project markers; nil keeps the defaults
+--     inline_code_syntax = true,       -- colour inline code in the language being read
 --   })
 
 local M = {}
@@ -34,6 +35,10 @@ local DEFAULTS = {
     open_link = "<C-l>",
   },
   commands = true,
+  -- Inline code spans are drawn on a grey chip; with this on they also carry
+  -- the syntax colours of the language in the code window (a span has no fence
+  -- to name its own language).
+  inline_code_syntax = true,
   -- LaTeX math as typeset images. Off by default: it runs tectonic, and is only
   -- enabled once the TeX allowlist and sandbox are in place (D12). Needs
   -- `tectonic` and macOS `sandbox-exec` and `sips`.

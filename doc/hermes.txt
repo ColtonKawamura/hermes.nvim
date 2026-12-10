@@ -34,9 +34,20 @@ CONTENTS                                                    *hermes-contents*
     },
     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
     markers = nil,                   -- project markers; nil keeps the defaults
+    inline_code_syntax = true,       -- colour inline code in the language read
   })
 <
 `setup()` must be called once; nothing works before it.
+
+Inline code spans are drawn on a neutral grey chip. With
+`inline_code_syntax` (the default) they also carry that code's syntax colours,
+taken from the language of the nearest fenced block above the span, or else
+from the filetype of the file in the code window. Set it to `false` for a plain
+chip.
+
+Tool lines and the working indicator are drawn in a muted grey: the pane never
+uses the colorscheme's alert colour for routine activity, so red (or whatever
+your scheme uses for errors) means something went wrong.
 
 ==============================================================================
 3. KEYS                                                         *hermes-keys*

@@ -2,6 +2,51 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D16 — Routine agent activity is grey; red means error
+
+**Decision:** `HermesTool` (thinking indicator, `▸` tool lines) no longer links
+to `Special`; it is a neutral grey of the same brightness as the scheme's
+`Comment`. `HermesError` still links `DiagnosticError`.
+**Why:** Colton, 2026-12-10 — "for all the red which is the model's thinking and
+actions, is there a way to make that light grey, so as not to draw my
+attention to it? I want to reserve the color red for errors". In
+`solarized-osaka` vivid, `Special` is `#fb724a`, so every tool line shouted in
+the alert colour and a real error could not stand out.
+**Rejected:** linking `Comment` directly (it carries the scheme's teal tint, so
+the lines were not grey); dimming with `Comment` *and* italic (harder to scan
+than plain grey).
+**Cost / boundary:** bullets (`HermesBullet`) and the model name still use the
+scheme's `Special`, so some orange remains in the pane; changing those was not
+asked for and they mark structure, not activity.
+
+## D15 — Inline code: a grey chip, syntax from the language being read
+
+**Decision:** `HermesCode` no longer links to `@markup.raw.markdown_inline`; it
+is a neutral grey background computed from the scheme's canvas (`Normal` bg,
+else `NormalFloat`, else `Pmenu`) with its hue dropped and its brightness
+lifted ~14 points. On top of the chip an inline span gets the syntax colours of
+one language, chosen per line: the nearest fenced block above it, else the
+filetype of the buffer in the code window (`render.paint` is passed
+`opts.lang`). A span that resolves to a real file is skipped — it is already an
+underlined link, and a path is not a snippet. `setup({ inline_code_syntax =
+false })` turns the colours off and keeps the chip.
+**Why:** Colton, 2026-12-10 — "for in-line code text (they are currently yellow)
+is there a way to make them highlighted dark grey and then also have appropriate
+syntax highlight based on the code language?" The yellow was not the plugin's:
+`solarized-osaka` defines `@markup.raw.markdown_inline` as fg `#dba500` on bg
+`#2c3300`, and `first_existing()` picked it up. A chip with the language's own
+colours also reads better than one flat colour for spans like
+`hertzian::Bool = false`.
+**Rejected:** hard-coding a hex (breaks every other colorscheme, and R10 forbids
+baking one machine's look in); taking the language from the file extension of a
+span (a path span got nonsense colours — `jl` came out as a Constant); a
+`setup()` language option (one more knob, and the pane already knows which file
+is being read); colouring prose-like spans only when they "look like code"
+(fragile heuristic, and a mis-coloured identifier is harmless).
+**Cost / boundary:** the language is a guess, so a span quoted from another
+language can wear the wrong colours; `syntax.runs()` is cached per `(language,
+text)`, so a streaming re-render does not re-harvest.
+
 ## D14 — The transcript is a normal-mode surface; <C-l> works in insert too
 
 **Decision:** `chat.bounce()` runs `stopinsert` when it leaves the input box, a

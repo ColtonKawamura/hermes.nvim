@@ -11,7 +11,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
-| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, math) |
+| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, math); the pane's highlight groups, two of them computed from the scheme |
 | `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
 | `typeset.lua` | LaTeX → allowlist → sandboxed tectonic → sips → PNG cache; sent inline (t=d) with Kitty placeholders (D12) |
@@ -154,6 +154,15 @@ reason (`error.data.details`) and is shown, not swallowed.
     through `bounce()`), and `<C-l>` stays bound in insert mode as a backstop —
     it stops insert before opening, or the next typed character would land in
     the file it just opened.
+
+15. **A group that encodes a look is computed, not linked.** `HermesCode` (the
+    inline-code chip) and `HermesTool` (thinking and tool lines) cannot link to
+    a scheme group: in a vivid scheme the markup group is yellow-on-green and
+    `Special` is the alert orange, so routine activity read as an error. Both
+    are derived at setup from `Normal`/`NormalFloat`/`Pmenu` and `Comment` —
+    the hue dropped, only brightness kept — and recomputed on `ColorScheme`,
+    which a link would have followed for free. Every other `Hermes*` group
+    still links, so the pane inherits the rest of the scheme.
 
 ## Where the zero-dependency rule is enforced
 

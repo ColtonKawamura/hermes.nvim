@@ -352,6 +352,99 @@ do
 end
 
 --------------------------------------------------------------------------
+-- inline code: a grey chip, plus the reading language's syntax
+--------------------------------------------------------------------------
+
+do
+  local d = display({ "Call `hertzian::Bool = false` now" }, { cwd = root, lang = "julia" })
+  check("inline code: drawn on the code chip", has_group(d, 0, "HermesCode"))
+  check("inline code: takes julia colours", has_group(d, 0, "Constant") and has_group(d, 0, "Type"),
+    table.concat(groups_at(d, 0), ","))
+  check("inline code: chip covers the whole span",
+    (function()
+      for _, op in ipairs(d.ops) do
+        if op.g == "HermesCode" then return op.e - op.s == #"hertzian::Bool = false" end
+      end
+      return false
+    end)())
+end
+
+do
+  -- no language, no syntax colours: the chip alone
+  local d = display({ "Call `hertzian::Bool = false` now" }, { cwd = root })
+  check("inline code: no language leaves it plain", not has_group(d, 0, "Constant"))
+  check("inline code: still on the chip", has_group(d, 0, "HermesCode"))
+end
+
+do
+  local d = display({ "Call `hertzian::Bool = false` now" },
+    { cwd = root, lang = "julia", inline_syntax = false })
+  check("inline code: inline_syntax=false disables the colours", not has_group(d, 0, "Constant"))
+end
+
+do
+  -- no opts.lang at all: the answer's own fenced block names the language
+  local d = display({
+    "```python",
+    "x = 1",
+    "```",
+    "",
+    "then `range(3)` returns a range",
+  })
+  local _, row = find_line(d, function(l) return l:find("then ", 1, true) ~= nil end)
+  check("inline code: a fence above names the language",
+    row ~= nil and has_group(d, row - 1, "Function"), row and (row - 1))
+end
+
+do
+  -- a span that is a real path is a link: underline, no syntax colours on top
+  local d = display({ "see `lua/hermes/project.lua`" }, { cwd = root, lang = "lua" })
+  check("inline code: a path span is a link", #d.links == 1, #d.links)
+  check("inline code: a path span carries no syntax runs", not has_group(d, 0, "Comment"))
+end
+
+--------------------------------------------------------------------------
+-- colours: grey chip, grey tool lines, red kept for errors
+--------------------------------------------------------------------------
+
+local function hl(name)
+  return vim.api.nvim_get_hl(0, { name = name, link = false })
+end
+
+local function rgb(n) return math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256 end
+
+local function neutral(n)
+  local r, g, b = rgb(n)
+  return math.abs(r - g) <= 2 and math.abs(g - b) <= 2
+end
+
+do
+  local code = hl("HermesCode")
+  check("colour: inline code has a background", code.bg ~= nil)
+  check("colour: the chip is neutral grey", code.bg and neutral(code.bg), code.bg)
+  local r, g, b = rgb(code.bg or 0)
+  check("colour: the chip is dark on a dark scheme",
+    (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.35, code.bg)
+
+  local tool = hl("HermesTool")
+  check("colour: tool lines have a foreground", tool.fg ~= nil)
+  check("colour: tool lines are neutral grey", tool.fg and neutral(tool.fg), tool.fg)
+  check("colour: tool lines are not the error colour",
+    tool.fg ~= hl("HermesError").fg and tool.fg ~= hl("DiagnosticError").fg)
+  check("colour: errors stay coloured", hl("HermesError").link ~= nil or hl("HermesError").fg ~= nil)
+end
+
+do
+  -- both greys are computed from the scheme, so a scheme change must recompute
+  -- them; firing the event must not recurse or lose them
+  check("colour: the recompute autocmd is installed",
+    vim.fn.exists("#hermes_highlights#ColorScheme") == 1)
+  vim.api.nvim_exec_autocmds("ColorScheme", {})
+  check("colour: groups survive a ColorScheme event",
+    hl("HermesCode").bg ~= nil and hl("HermesTool").fg ~= nil)
+end
+
+--------------------------------------------------------------------------
 -- report
 --------------------------------------------------------------------------
 

@@ -30,6 +30,7 @@ local S = {
   project = nil,        -- the project the code window is in right now
   pinned = nil,         -- { root, name } of the project the live session runs in
   model_id = nil,       -- the model the user picked; re-applied to every new session
+  inline_syntax = true, -- inline code takes the reading language's syntax colours
 }
 
 --------------------------------------------------------------------------
@@ -100,8 +101,16 @@ local function schedule_render(delay)
     local src = vim.api.nvim_buf_get_lines(S.src_buf, 0, -1, false)
     -- Relative paths in the transcript mean "relative to the chat's project".
     local cwd = (S.pinned and S.pinned.root) or (S.project and S.project.root) or nil
+    -- Inline code takes its syntax colours from the language in the code
+    -- window: the pane is read while that file is open, and a code span has no
+    -- fence to name its own language.
+    local lang
+    if S.code_win and vim.api.nvim_win_is_valid(S.code_win) then
+      lang = vim.bo[vim.api.nvim_win_get_buf(S.code_win)].filetype
+    end
     S.links = render.paint(src, S.chat_buf, {
       width = width, busy = S.busy, cwd = cwd, line_links = S.line_links,
+      lang = lang, inline_syntax = S.inline_syntax,
     })
     if stick then scroll_to_bottom(S.chat_win, true) end
   end))
@@ -791,6 +800,7 @@ end
 --- Wire the pane: buffer-local keys, autocmds, ACP handlers.
 function M.setup(cfg)
   cfg = cfg or {}
+  S.inline_syntax = cfg.inline_code_syntax ~= false
   render.define_highlights()
   ensure_buffers()
   -- a finished math image repaints the transcript (debounced like streaming)

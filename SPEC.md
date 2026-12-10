@@ -35,6 +35,9 @@ is spawned.
 - Messages stream token by token into the transcript as they arrive.
 - A visible indicator while the agent is working; `<C-c>` stops it.
 - Tool calls appear as dim one-line entries that flip to ✓ / ✗ when they finish.
+- Routine agent activity — the working indicator and the tool lines — is drawn
+  in a muted neutral grey. The colorscheme's alert colour is reserved for
+  errors and never used for something that is merely happening.
 - Agent errors are shown in the transcript, not swallowed.
 
 ## R5 — Markdown rendering
@@ -46,6 +49,11 @@ spans, so what is drawn is exactly what is in the buffer. At minimum: headings
 (label only, with a `↗` marker; a link to a real file is openable, R13), bullet
 and numbered lists, block quotes,
 horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
+- Inline code is drawn on a neutral grey chip, not on the colorscheme's raw
+  markup colour. When its language is known it also carries that language's
+  syntax colours: the nearest fenced block above the span, else the filetype of
+  the file in the code window (a span has no fence of its own). `setup({
+  inline_code_syntax = false })` leaves inline code plain on the chip.
 
 ## R6 — Code blocks
 
