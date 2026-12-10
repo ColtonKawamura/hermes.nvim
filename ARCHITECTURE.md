@@ -12,7 +12,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
 | `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math); the pane's highlight groups, two of them computed from the scheme |
-| `syntax.lua` | code-block highlighting harvested from Neovim's bundled `syntax/` files |
+| `syntax.lua` | code highlighting: a treesitter parser when one is installed (string parser + `highlights` query), else Neovim's bundled `syntax/` files via `synID()` |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
 | `typeset.lua` | LaTeX → allowlist → sandboxed tectonic → sips → PNG cache; sent inline (t=d) with Kitty placeholders (D12) |
 | `texallow.lua` | the TeX allowlist: the only math source that reaches tectonic (D12) |
@@ -181,6 +181,19 @@ reason (`error.data.details`) and is shown, not swallowed.
     way to tell a call from a word inside a string. A match only counts as a
     call when the codepoint before it does not continue an identifier, so `√sum(`
     is coloured while `α_fit(` is not — half a name is never coloured.
+
+17. **Highlighting has one entry point and two harvesters, and the entry point
+    is what makes the parser optional.** `syntax.runs(lang, lines)` returns
+    `runs, source`; the treesitter path parses a *string*
+    (`get_string_parser`) so no buffer or window is involved, and its captures
+    are already highlight groups (`@function.call`). A parser is used only when
+    `parser/<lang>.*` is on the runtimepath — `language.add` reports success for
+    a name with no parser, so it cannot be the test. Every capture is filtered
+    through `paints()` before it is drawn: several captures cover one span
+    (`@function.call` and `@variable` both wrap `figure`) at the same priority,
+    and the body-coloured one would otherwise win. That filter reads the
+    colourscheme, so `syntax.clear()` is called from `define_highlights`, and
+    the renderer skips its call-site heuristic when `source == "ts"`.
 
 ## Where the zero-dependency rule is enforced
 

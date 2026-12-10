@@ -63,6 +63,39 @@ local ok = pcall(syntax.runs, "no-such-language", { "whatever" })
 check("unknown language does not throw", ok)
 
 --------------------------------------------------------------------------
+-- which harvester answered: treesitter when a parser is installed, the bundled
+-- syntax files otherwise. CI has no parsers, so both branches are real.
+--------------------------------------------------------------------------
+
+do
+  local have_parser = #vim.api.nvim_get_runtime_file("parser/julia.*", false) > 0
+  local runs, source = syntax.runs("julia", { "figure(width=1)" })
+  if have_parser then
+    check("harvester: treesitter when a parser exists", source == "ts", source)
+    local capture = nil
+    for _, r in ipairs(runs) do
+      if r.group:match("^@") then capture = r.group end
+    end
+    check("harvester: treesitter captures are highlight groups", capture ~= nil, capture)
+    check("harvester: a parser needs no buffer", capture ~= nil)
+  else
+    check("harvester: no parser falls back to the syntax files", source == "syntax", source)
+    local group = nil
+    for _, r in ipairs(runs) do group = r.group end
+    check("harvester: the fallback yields syntax groups", group ~= nil and group:match("^@") == nil,
+      group)
+  end
+end
+
+do
+  -- the cache must be droppable: "does this capture paint anything" is answered
+  -- against the colourscheme, and clear() is what a scheme change calls
+  syntax.clear()
+  local runs = syntax.runs("julia", { "figure(width=1)" })
+  check("harvester: runs still come back after clear()", type(runs) == "table")
+end
+
+--------------------------------------------------------------------------
 -- report
 --------------------------------------------------------------------------
 

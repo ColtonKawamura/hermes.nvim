@@ -45,8 +45,13 @@ taken from the language of the nearest fenced block above the span, or else
 from the filetype of the file in the code window. Set it to `false` for a plain
 chip.
 
-Inside a fenced code block the call names (the word before a `(`) are drawn
-with the function colour, because Neovim's own syntax files leave call sites
+Code is highlighted with a treesitter parser when one is installed for that
+language, and with Neovim's bundled syntax files when not: the pane never
+installs a parser, so a machine without them looks exactly as before. Inline
+code spans follow the same rule for the language they are inferred to be.
+
+On the bundled-syntax path, call names (the word before a `(`) are drawn with
+the function colour, because Neovim's own syntax files leave call sites
 uncoloured in several languages (Julia among them). A name the syntax file
 already colours — a keyword, a string, a comment — keeps its own colour.
 

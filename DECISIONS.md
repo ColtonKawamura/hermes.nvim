@@ -2,6 +2,34 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D18 — Treesitter is used when it is already there (the dependency exception)
+
+**Decision:** `syntax.runs()` tries a treesitter parser first — the language's
+`highlights` query parsed from the block's *string*, capture names used
+directly as highlight groups — and falls back to Neovim's bundled `syntax/`
+files when no parser for that language is installed. A parser counts as
+available when `parser/<lang>.*` is on the runtimepath. Nothing is installed,
+downloaded, vendored or required by the plugin; a machine with no parsers gets
+exactly the behaviour it had before. The renderer's call-site heuristic (D17)
+runs only on the fallback path, because treesitter names calls itself.
+**Why:** Colton, 2026-12-10 — "you can use treesitter. Approved for that
+exception", after seeing that the pane's julia code was greyer than his editor
+because the syntax files leave call sites uncoloured while treesitter colours
+them. Using the parser he already has gives the pane the editor's own colours
+with no code of ours in between.
+**Rejected:** requiring nvim-treesitter (that is the dependency the plugin was
+built to avoid, and it would break every fresh machine); bundling a parser
+(the same problem shipped inside the plugin, one binary per language);
+keeping syntax-only and
+extending the call-site heuristic (more heuristics to approximate what the
+parser knows exactly).
+**Cost / boundary:** the pane's colours now depend on which parsers a machine
+has, so the same transcript can look different on two machines; a capture that
+resolves to `Normal` is dropped so a body-coloured capture cannot erase a
+specific one, which means "what counts as a colour" follows the scheme
+(`syntax.clear()` runs on `ColorScheme`); the fallback path stays forever,
+because the no-parser case must keep working (R1's exception clause).
+
 ## D17 — Call names in a code block take the function colour
 
 **Decision:** after harvesting a fenced block's runs, the renderer colours the

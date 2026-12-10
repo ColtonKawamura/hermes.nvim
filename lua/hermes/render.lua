@@ -178,6 +178,7 @@ function M.define_highlights()
   -- colorscheme change has to recompute them (a link would have followed it
   -- on its own). Re-registering the group is what makes that idempotent.
   paints_cache = {}   -- the answers depend on the scheme too
+  syntax.clear()      -- so do the highlights harvested from a parser
   local group = vim.api.nvim_create_augroup("hermes_highlights", { clear = true })
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = group,
@@ -614,7 +615,7 @@ function M.to_display(src, opts)
           lines[#lines + 1] = "  " .. code_line
         end
         if fence_lang ~= "" then
-          local runs = syntax.runs(fence_lang, body)
+          local runs, runs_source = syntax.runs(fence_lang, body)
           for _, run in ipairs(runs) do
             ops[#ops + 1] = {
               row = first_row + run.row, s = run.col + 2, e = run.end_col + 2, g = run.group,
@@ -626,7 +627,9 @@ function M.to_display(src, opts)
           -- already found a group for it (a string, a comment, a keyword).
           -- Only for a block the engine actually parsed: with no runs at all
           -- there is no way to tell a call from a word inside a string.
-          if #runs > 0 then
+          -- Treesitter highlights call sites itself (`@function.call`), so the
+          -- pass is only for the bundled-syntax path.
+          if #runs > 0 and runs_source ~= "ts" then
             local lang_name = syntax.resolve(fence_lang)
             local by_row = {}
             for _, run in ipairs(runs) do

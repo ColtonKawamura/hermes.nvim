@@ -9,6 +9,11 @@ No third-party code may run inside this plugin. `lua/hermes/` may only
 `require` its own modules, and may only use Neovim's built-in runtime.
 Checked by `scripts/check-zero-deps.sh`.
 
+- Exception (2026-12-10, D18): a **treesitter parser that is already installed**
+  may be used for code highlighting. The plugin never installs, downloads,
+  bundles or requires one, and every path must keep working with none present —
+  a missing parser falls back to Neovim's bundled `syntax/` files.
+
 ## R2 — No external program except the agent
 
 The pane may spawn exactly one process: the configured agent command
@@ -61,12 +66,17 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
 Fenced blocks are drawn as a box with the language in the top border and are
 syntax-highlighted by Neovim's own `syntax/` files for whatever language is
 requested and supported. A block that is still streaming is drawn unclosed.
+- When a treesitter parser for that language is installed, its `highlights`
+  query is used instead of the syntax file (D18): the captures are the same
+  colours the editor draws in a real buffer. Inline code spans use the same
+  harvester, in the language inferred for them.
 - A call name — the identifier before a `(` — is drawn with the function
   colour, because Vim's syntax files leave call sites uncoloured in several
   languages (Julia's links `juliaFunctionCall` to `juliaNone`). Only names the
   syntax engine paints nothing distinct on are coloured: a keyword, a string, a
   comment and a name the engine already colours keep their own colour, and a
-  block the engine could not parse gets no call colour.
+  block the engine could not parse gets no call colour. This is the
+  bundled-syntax path only; treesitter names calls itself.
 
 ## R7 — LaTeX
 

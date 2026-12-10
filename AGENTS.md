@@ -18,7 +18,11 @@ Forbidden in `lua/hermes/`:
 - LuaRocks packages.
 - Invoking any external program other than the configured agent command: no
   `utftex`, no `curl`, no `node`, no `python`, no shelling out for anything.
-- Treesitter parsers that Neovim does not ship itself.
+- Treesitter parsers that Neovim does not ship itself — with one exception
+  (D18, Colton, 2026-12-10): a parser **already installed** on the machine may
+  be used for code highlighting. Never install, download, bundle or require
+  one, and every path must keep working with none present (`tests/run.sh`
+  exercises the no-parser fallback, which is what CI runs).
 
 Allowed, because they are Neovim's own runtime: `vim.*` APIs (including
 `vim.uv`), `vim.json`, `vim.fn.*`, Neovim's bundled `syntax/*.vim`, its bundled
