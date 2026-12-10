@@ -35,9 +35,10 @@ is spawned.
 - Messages stream token by token into the transcript as they arrive.
 - A visible indicator while the agent is working; `<C-c>` stops it.
 - Tool calls appear as dim one-line entries that flip to ✓ / ✗ when they finish.
-- Routine agent activity — the working indicator and the tool lines — is drawn
-  in a muted neutral grey. The colorscheme's alert colour is reserved for
-  errors and never used for something that is merely happening.
+- The working indicator and the tool lines — what the model is doing — are
+  drawn in a muted neutral grey, never in the colorscheme's alert colour: that
+  colour is for errors. (Structural marks such as bullets may still use a
+  scheme accent.)
 - Agent errors are shown in the transcript, not swallowed.
 
 ## R5 — Markdown rendering

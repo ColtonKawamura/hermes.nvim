@@ -84,8 +84,12 @@ end
 --- colours drawn on top of it readable.
 local function chip_bg()
   local r, g, b = channels(canvas_bg())
-  local lift = vim.o.background == "light" and -0.14 or 0.14
-  return grey(math.max(0, math.min(1, luma(r, g, b) + lift)))
+  local l = luma(r, g, b)
+  -- Lift a dark canvas, lower a light one. The direction comes from the canvas
+  -- itself, not from 'background': a scheme may leave that at its default and
+  -- still paint a light surface, which would leave the chip white on white.
+  local v = (l < 0.5) and (l + 0.14) or (l - 0.14)
+  return grey(math.max(0, math.min(1, v)))
 end
 
 --- Tool lines and thinking are muted: red/orange is reserved for errors
@@ -437,8 +441,9 @@ function M.to_display(src, opts)
   -- the strongest hint), else opts.lang — the filetype of the file in the code
   -- window, i.e. the language being read. syntax.resolve() drops anything
   -- Neovim has no syntax file for.
+  local inline_on = opts.inline_syntax ~= false
   local file_lang
-  if opts.inline_syntax ~= false and opts.lang and opts.lang ~= "" then
+  if inline_on and opts.lang and opts.lang ~= "" then
     file_lang = syntax.resolve(opts.lang)
   end
   local fenced_lang
@@ -505,9 +510,13 @@ function M.to_display(src, opts)
           end
         end
         emit(bar(width - 1, "╰"), "HermesCodeBorder")
-        -- inline spans below this block are read as the same language
-        if fence_lang ~= "" then
-          fenced_lang = syntax.resolve(fence_lang) or fenced_lang
+        -- Inline spans below this block are read as its language. The nearest
+        -- fence decides, even when it resolves to nothing (```text, bare ```):
+        -- then the span falls back to the file being read rather than to a
+        -- fence further up, which would be a language from a different part
+        -- of the answer.
+        if inline_on and fence_lang ~= "" then
+          fenced_lang = syntax.resolve(fence_lang)
         end
         i = closed and (j + 1) or (#src + 1)
       end

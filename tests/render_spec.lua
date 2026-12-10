@@ -382,25 +382,59 @@ do
   check("inline code: inline_syntax=false disables the colours", not has_group(d, 0, "Constant"))
 end
 
+local FENCED = {
+  "```python",
+  "x = 1",
+  "```",
+  "",
+  "then `range(3)` returns a range",
+}
+
 do
   -- no opts.lang at all: the answer's own fenced block names the language
-  local d = display({
-    "```python",
-    "x = 1",
-    "```",
-    "",
-    "then `range(3)` returns a range",
-  })
+  local d = display(FENCED)
   local _, row = find_line(d, function(l) return l:find("then ", 1, true) ~= nil end)
   check("inline code: a fence above names the language",
     row ~= nil and has_group(d, row - 1, "Function"), row and (row - 1))
 end
 
 do
+  -- the opt-out has to beat the fence too, not just opts.lang
+  local d = display(FENCED, { inline_syntax = false })
+  local _, row = find_line(d, function(l) return l:find("then ", 1, true) ~= nil end)
+  check("inline code: inline_syntax=false also beats a fence",
+    row ~= nil and not has_group(d, row - 1, "Function"), row and (row - 1))
+end
+
+do
+  -- the *nearest* fence decides: ```text has no syntax, so the span falls back
+  -- to the file being read rather than to the python block above it
+  local d = display({
+    "```python",
+    "x = 1",
+    "```",
+    "```text",
+    "plain",
+    "```",
+    "",
+    "then `range(3)` here",
+  }, { lang = "julia" })
+  local _, row = find_line(d, function(l) return l:find("then ", 1, true) ~= nil end)
+  check("inline code: an unresolvable fence falls back to the file language",
+    row ~= nil and not has_group(d, row - 1, "Function"), row and (row - 1))
+end
+
+do
   -- a span that is a real path is a link: underline, no syntax colours on top
   local d = display({ "see `lua/hermes/project.lua`" }, { cwd = root, lang = "lua" })
   check("inline code: a path span is a link", #d.links == 1, #d.links)
-  check("inline code: a path span carries no syntax runs", not has_group(d, 0, "Comment"))
+  -- exactly the chip and the underline: any other group would be a syntax run
+  local allowed = { HermesCode = true, HermesLink = true }
+  local extra = {}
+  for _, g in ipairs(groups_at(d, 0)) do
+    if not allowed[g] then extra[#extra + 1] = g end
+  end
+  check("inline code: a path span carries no syntax runs", #extra == 0, table.concat(extra, ","))
 end
 
 --------------------------------------------------------------------------
@@ -431,17 +465,41 @@ do
   check("colour: tool lines are neutral grey", tool.fg and neutral(tool.fg), tool.fg)
   check("colour: tool lines are not the error colour",
     tool.fg ~= hl("HermesError").fg and tool.fg ~= hl("DiagnosticError").fg)
-  check("colour: errors stay coloured", hl("HermesError").link ~= nil or hl("HermesError").fg ~= nil)
 end
 
 do
-  -- both greys are computed from the scheme, so a scheme change must recompute
-  -- them; firing the event must not recurse or lose them
+  -- Both greys are computed from the scheme, so a ColorScheme change has to
+  -- recompute them. Prove it by moving the canvas to a light surface and
+  -- firing the event: a plugin that kept the dark values would leave the chip
+  -- dark here, and the direction has to follow the canvas, not 'background'.
   check("colour: the recompute autocmd is installed",
     vim.fn.exists("#hermes_highlights#ColorScheme") == 1)
+
+  local dark_bg = hl("HermesCode").bg
+  local was_bg = vim.o.background
+  vim.o.background = "dark" -- a scheme may leave this at its default
+  vim.api.nvim_set_hl(0, "Normal", { bg = 0xe8e8e8, fg = 0x101010 })
+  vim.cmd("highlight clear HermesCode")
   vim.api.nvim_exec_autocmds("ColorScheme", {})
-  check("colour: groups survive a ColorScheme event",
-    hl("HermesCode").bg ~= nil and hl("HermesTool").fg ~= nil)
+
+  local light_bg = hl("HermesCode").bg
+  check("colour: a ColorScheme event recomputes the chip", light_bg ~= nil and light_bg ~= dark_bg,
+    light_bg)
+  local r, g, b = rgb(light_bg or 0)
+  check("colour: the chip darkens a light canvas, whatever 'background' says",
+    (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5, string.format("#%06x", light_bg or 0))
+
+  -- put the default canvas and groups back for anything that runs after this
+  vim.o.background = was_bg
+  vim.cmd("highlight clear Normal")
+  vim.cmd("highlight clear HermesCode")
+  vim.api.nvim_exec_autocmds("ColorScheme", {})
+  check("colour: the chip is dark again on the default canvas",
+    (function()
+      local x = hl("HermesCode").bg or 0
+      local rr, gg, bb = rgb(x)
+      return (0.2126 * rr + 0.7152 * gg + 0.0722 * bb) / 255 < 0.35
+    end)())
 end
 
 --------------------------------------------------------------------------

@@ -23,13 +23,17 @@ asked for and they mark structure, not activity.
 
 **Decision:** `HermesCode` no longer links to `@markup.raw.markdown_inline`; it
 is a neutral grey background computed from the scheme's canvas (`Normal` bg,
-else `NormalFloat`, else `Pmenu`) with its hue dropped and its brightness
-lifted ~14 points. On top of the chip an inline span gets the syntax colours of
-one language, chosen per line: the nearest fenced block above it, else the
-filetype of the buffer in the code window (`render.paint` is passed
-`opts.lang`). A span that resolves to a real file is skipped — it is already an
-underlined link, and a path is not a snippet. `setup({ inline_code_syntax =
-false })` turns the colours off and keeps the chip.
+else `NormalFloat`, else `Pmenu`) with its hue dropped and its brightness moved
+~14 points away from the canvas's own luminance — lifted on a dark canvas,
+lowered on a light one, decided by the canvas and not by `background`, which a
+scheme may leave at its default. On top of the chip an inline span gets the
+syntax colours of one language, chosen per line: the nearest fenced block above
+it, else the filetype of the buffer in the code window (`render.paint` is
+passed `opts.lang`). A fence with no syntax file (`text`, a bare fence) decides
+nothing, so the span falls back to the file rather than to a fence further up.
+A span that resolves to a real file is skipped — it is already an underlined
+link, and a path is not a snippet. `setup({ inline_code_syntax = false })`
+turns the colours off — fence or file — and keeps the chip.
 **Why:** Colton, 2026-12-10 — "for in-line code text (they are currently yellow)
 is there a way to make them highlighted dark grey and then also have appropriate
 syntax highlight based on the code language?" The yellow was not the plugin's:

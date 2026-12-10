@@ -45,9 +45,10 @@ taken from the language of the nearest fenced block above the span, or else
 from the filetype of the file in the code window. Set it to `false` for a plain
 chip.
 
-Tool lines and the working indicator are drawn in a muted grey: the pane never
-uses the colorscheme's alert colour for routine activity, so red (or whatever
-your scheme uses for errors) means something went wrong.
+Tool lines and the working indicator are drawn in a muted grey: the pane does
+not paint tool calls or its working indicator with the colorscheme's alert
+colour, so red (or whatever your scheme uses for errors) means something went
+wrong.
 
 ==============================================================================
 3. KEYS                                                         *hermes-keys*
