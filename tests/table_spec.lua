@@ -56,6 +56,8 @@ local function valid_utf8(s)
   while i <= n do
     local b = s:byte(i)
     local len
+    -- C0, C1 and F5..FF are not listed at all: they are never valid lead bytes
+    -- (overlong, or above U+10FFFF), so they reach the final `return false`
     if b < 0x80 then
       len = 1
     elseif b >= 0xC2 and b <= 0xDF then
@@ -68,14 +70,16 @@ local function valid_utf8(s)
       return false
     end
     if i + len - 1 > n then return false end
-    -- the first continuation byte also fixes the range: no overlongs, no
-    -- surrogates, nothing above U+10FFFF
-    local c2 = s:byte(i + 1)
-    if not c2 then return false end
-    if b == 0xE0 and (c2 < 0xA0 or c2 > 0xBF) then return false end
-    if b == 0xED and (c2 < 0x80 or c2 > 0x9F) then return false end
-    if b == 0xF0 and (c2 < 0x90 or c2 > 0xBF) then return false end
-    if b == 0xF4 and (c2 < 0x80 or c2 > 0x8F) then return false end
+    if len > 1 then
+      -- the first continuation byte also fixes the range: no overlongs, no
+      -- surrogates, nothing above U+10FFFF. Only for a multi-byte character:
+      -- an ASCII byte's neighbour is the next character, not a continuation
+      local c2 = s:byte(i + 1)
+      if b == 0xE0 and (c2 < 0xA0 or c2 > 0xBF) then return false end
+      if b == 0xED and (c2 < 0x80 or c2 > 0x9F) then return false end
+      if b == 0xF0 and (c2 < 0x90 or c2 > 0xBF) then return false end
+      if b == 0xF4 and (c2 < 0x80 or c2 > 0x8F) then return false end
+    end
     for k = 1, len - 1 do
       local c = s:byte(i + k)
       if not c or c < 0x80 or c > 0xBF then return false end
@@ -83,6 +87,21 @@ local function valid_utf8(s)
     i = i + len
   end
   return true
+end
+
+-- The validator itself, because a broken checker is worse than no checker:
+-- valid ASCII, valid multi-byte, and the sequences that must be refused.
+do
+  check("utf8: ascii is valid", valid_utf8("hello") and valid_utf8("x"))
+  check("utf8: a 2-byte character is valid", valid_utf8("é"))        -- C3 A9
+  check("utf8: a 3-byte character is valid", valid_utf8("值"))        -- E5 80 BC
+  check("utf8: overlong 2-byte is refused", not valid_utf8("\192\128"))          -- C0 80
+  check("utf8: overlong 3-byte is refused", not valid_utf8("\224\128\128"))      -- E0 80 80
+  check("utf8: a surrogate is refused", not valid_utf8("\237\160\128"))          -- ED A0 80
+  check("utf8: overlong 4-byte is refused", not valid_utf8("\240\128\128\128"))  -- F0 80 80 80
+  check("utf8: above U+10FFFF is refused", not valid_utf8("\244\144\128\128"))   -- F4 90 80 80
+  check("utf8: F5 is refused", not valid_utf8("\245\128\128\128"))              -- F5 80 80 80
+  check("utf8: a truncated character is refused", not valid_utf8("abc\227"))    -- ends mid-glyph
 end
 
 -- Words of a rendered table, borders and padding removed. The borders are
@@ -237,12 +256,15 @@ do
     "|---|---|",
     "| 1 | [render.lua](lua/hermes/render.lua) |",
   }, { width = 18, cwd = root })
-  local md_underline = false
+  local md_underline, md_chip = false, false
   for _, op in ipairs(md.ops) do
     if op.g == "HermesLink" then md_underline = true end
+    if op.g == "HermesCode" then md_chip = true end
   end
   check("split md link: nothing to open", #md.links == 0, #md.links)
   check("split md link: not underlined", not md_underline)
+  -- a markdown link has no code span, so its words stay plain (SPEC R5)
+  check("split md link: its words stay plain", not md_chip)
 end
 
 -- a file link inside a cell stays openable, with its own coordinates
@@ -362,12 +384,19 @@ do
   check("fallback: unfitted, so it may be wider than the pane", maxwidth(d) == widest, maxwidth(d))
 end
 
--- a pipe-only line is not a table (there is no cell to make a column of)
+-- a pipe-only line is not a table (there is no cell to make a column of), and
+-- the output is the source text, line for line
 do
-  local d1 = display({ "|", "|", "x" }, { width = 60 })
-  check("degenerate: '|' over '|' stays source text", d1.lines[1] == "|", d1.lines[1])
-  local d2 = display({ "||", "||" }, { width = 60 })
-  check("degenerate: '||' over '||' stays source text", d2.lines[1] == "||", d2.lines[1])
+  local function same_as_source(src)
+    local d = display(src, { width = 60 })
+    if #d.lines ~= #src then return false end
+    for k = 1, #src do
+      if d.lines[k] ~= src[k] then return false end
+    end
+    return true
+  end
+  check("degenerate: '|' over '|' stays source text", same_as_source({ "|", "|", "x" }))
+  check("degenerate: '||' over '||' stays source text", same_as_source({ "||", "||" }))
 end
 
 -- columns are squeezed in two steps, so a 7-column table still boxes at 58
@@ -381,10 +410,11 @@ do
     end
     return display({ header[1], sep[1], body[1] }, { width = 60 })
   end
-  -- 5 columns fit without shrinking: the regression case for the first branch
+  -- 5 columns fit without shrinking, so the width is the natural one:
+  -- 5 cells of "value1".."value5" (6 wide) + 3 columns of wall each + 1 = 46
   local five = table_of(5)
   check("no shrink: 5 columns still boxed at 58", five.lines[1]:find("╭", 1, true) ~= nil)
-  check("no shrink: 5 columns fit the pane", maxwidth(five) <= 58, maxwidth(five))
+  check("no shrink: 5 columns keep their natural width", maxwidth(five) == 46, maxwidth(five))
   -- 7 columns need the second floor: that is the two-step squeeze
   local seven = table_of(7)
   check("squeeze: 7 columns still boxed at 58", seven.lines[1]:find("╭", 1, true) ~= nil, seven.lines[1])

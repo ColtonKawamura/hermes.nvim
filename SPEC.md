@@ -72,10 +72,9 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
   table instead of becoming a body row, so prose written under a table stays
   prose. And a table too wide to box even at its narrowest column width falls
   back to its source rows — an exception to "never the markdown source" above,
-  agreed when Colton approved the plan ("approved", 2026-12-15; the plan chose
-  "fall back to today's raw output" for a table that cannot fit). Those rows
-  are emitted unfitted, exactly as every table was drawn before D19, so one
-  can still be wrapped by the pane.
+  agreed when Colton approved that fallback on 2026-12-15. Those rows are
+  emitted unfitted, exactly as every table was drawn before D19, so one can
+  still be wrapped by the pane.
 
 ## R6 — Code blocks
 
