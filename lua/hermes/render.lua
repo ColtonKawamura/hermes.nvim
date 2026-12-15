@@ -568,12 +568,12 @@ local function split_row(line)
 end
 
 --- The `|---|:--:|` row -> its cells, or nil when the line is not one. A line
---- with no pipe is never a separator (`---` under a paragraph is a setext
---- heading) and a table needs at least two columns.
+--- with no pipe is never a separator: `---` under a paragraph is a setext
+--- heading, and that is the only case a bare dash run can mean (GFM allows a
+--- one-column table, `| a |` over `|---|`).
 local function separator_cells(line)
   if not line:find("|", 1, true) then return nil end
   local cells = split_row(line)
-  if #cells < 2 then return nil end
   for _, c in ipairs(cells) do
     if not c:match("^:?-+:?$") then return nil end
   end
@@ -771,6 +771,8 @@ function M.to_display(src, opts)
       for n = 1, height do
         local buf, spans, links = { "│ " }, {}, {}
         local col = #"│ "
+        -- the walls are the same decorative line as the rules (D19)
+        spans[#spans + 1] = { s = 0, e = #"│", g = "HermesRule" }
         for k = 1, cols do
           local seg = segs[k][n]
           local piece = seg and cellset[k].text:sub(seg.s, seg.e) or ""
@@ -789,22 +791,40 @@ function M.to_display(src, opts)
           col = col + left_pad
           buf[#buf + 1] = piece
           if seg then
-            if bold and n == 1 then
+            if bold then
               spans[#spans + 1] = { s = col, e = col + #piece, g = "HermesBold" }
+            end
+            -- only a link that lands whole on this row stays openable, and a
+            -- link a wrap split loses its underline too: underlined text that
+            -- <C-l> cannot open is worse than plain text (D19)
+            local kept = {}
+            for _, l in ipairs(cellset[k].links) do
+              if l.s >= s0 and l.e <= e0 then
+                kept[#kept + 1] = l
+                links[#links + 1] = {
+                  s = col + l.s - s0, e = col + l.e - s0, path = l.path, line = l.line,
+                }
+              end
+            end
+            local function whole(s, e)
+              for _, l in ipairs(kept) do
+                if l.s == s and l.e == e then return true end
+              end
+              return false
+            end
+            local function was_link(s, e)
+              for _, l in ipairs(cellset[k].links) do
+                if l.s == s and l.e == e then return true end
+              end
+              return false
             end
             for _, sp in ipairs(cellset[k].spans) do
               local cs = math.max(sp.s, s0)
               local ce = math.min(sp.e, e0)
-              if ce > cs then
+              local split_link = sp.g == "HermesLink"
+                and was_link(sp.s, sp.e) and not whole(sp.s, sp.e)
+              if ce > cs and not split_link then
                 spans[#spans + 1] = { s = col + cs - s0, e = col + ce - s0, g = sp.g }
-              end
-            end
-            -- only a link that lands whole on this row stays openable
-            for _, l in ipairs(cellset[k].links) do
-              if l.s >= s0 and l.e <= e0 then
-                links[#links + 1] = {
-                  s = col + l.s - s0, e = col + l.e - s0, path = l.path, line = l.line,
-                }
               end
             end
           end
@@ -813,6 +833,7 @@ function M.to_display(src, opts)
           col = col + right_pad
           local sep = k < cols and " │ " or " │"
           buf[#buf + 1] = sep
+          spans[#spans + 1] = { s = col + 1, e = col + 1 + #"│", g = "HermesRule" }
           col = col + #sep
         end
         emit_inline(table.concat(buf), spans, links)

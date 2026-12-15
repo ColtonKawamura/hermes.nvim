@@ -49,10 +49,13 @@ local function has_group(d, row, g)
   return false
 end
 
--- Words of a rendered table, borders and padding removed.
+-- Words of a rendered table, borders and padding removed. The borders are
+-- replaced one at a time: a Lua character class of multi-byte glyphs matches
+-- single BYTES and would mangle any non-ASCII cell text with them.
+local BORDERS = { "╭", "┬", "╮", "├", "┼", "┤", "╰", "┴", "╯", "│", "─" }
 local function words(d)
   local text = joined(d)
-  text = text:gsub("[╭┬╮├┼┤╰┴╯│─]", " ")
+  for _, ch in ipairs(BORDERS) do text = text:gsub(vim.pesc(ch), " ") end
   return text:gsub("%s+", " ")
 end
 
@@ -159,8 +162,29 @@ do
   end
   check("inline: an inline code span keeps its chip", chip)
   check("inline: the header is bold", has_group(d, 1, "HermesBold"))
+  -- the header wraps at 62, so its second row is a header row too
+  check("inline: a wrapped header stays bold", has_group(d, 2, "HermesBold"))
   check("inline: borders use the rule group", has_group(d, 0, "HermesRule"))
+  check("inline: the walls use the rule group", has_group(d, 1, "HermesRule"))
+  check("inline: a body row's walls too", has_group(d, 5, "HermesRule"))
   check("inline: no chip leaks onto the border row", not has_group(d, 0, "HermesCode"))
+end
+
+-- a link a wrap splits is plain text: no underline, nothing to open
+do
+  local d = display({
+    "| a | link |",
+    "|---|---|",
+    "| 1 | `lua/hermes/render.lua` |",
+  }, { width = 22, cwd = root })
+  check("split link: nothing to open", #d.links == 0, #d.links)
+  local underlined = false
+  for _, op in ipairs(d.ops) do
+    if op.g == "HermesLink" then underlined = true end
+  end
+  check("split link: not underlined either", not underlined)
+  -- the identifier is hard-broken by the wrap, so only its halves survive
+  check("split link: the text is kept", joined(d):find("ender.lua", 1, true) ~= nil)
 end
 
 -- a file link inside a cell stays openable, with its own coordinates
@@ -217,6 +241,21 @@ do
   check("no leading pipe: both columns kept", d.lines[2] == "│ a │ b │", d.lines[2])
 end
 
+-- a one-column table is still a table (GFM allows it)
+do
+  local d = display({ "| a |", "|---|", "| 1 |" }, { width = 60 })
+  check("one column: boxed", d.lines[1]:sub(1, #"╭") == "╭")
+  check("one column: header row", d.lines[2] == "│ a │", d.lines[2])
+  check("one column: body row", d.lines[4] == "│ 1 │", d.lines[4])
+end
+
+-- a line without a pipe ends the table, so prose under it stays prose
+do
+  local d = display({ "| a | b |", "|---|---|", "| 1 | 2 |", "bar" }, { width = 60 })
+  check("end: the box closes before the prose",
+    d.lines[5]:sub(1, #"╰") == "╰" and d.lines[6] == "bar", d.lines[5] .. " / " .. d.lines[6])
+end
+
 -- an escaped pipe is text, not a column break
 do
   local d = display({ "| a \\| b | c |", "|---|---|", "| 1 | 2 |" }, { width = 60 })
@@ -248,6 +287,40 @@ do
   check("fallback: no box when the columns cannot fit", joined(d):find("╭", 1, true) == nil)
   check("fallback: the source rows are still readable",
     joined(d):find("| aaaa | bbbb | cccc |", 1, true) ~= nil, joined(d))
+  -- documented departure (SPEC R5, D19): this one path keeps the source rows
+  -- unfitted, exactly as the pane drew tables before, so it can exceed the pane
+  local widest = 0
+  for _, l in ipairs(wide) do
+    local x = vim.fn.strdisplaywidth(l)
+    if x > widest then widest = x end
+  end
+  check("fallback: the rows are the source rows, unfitted", maxwidth(d) == widest, maxwidth(d))
+end
+
+--------------------------------------------------------------------------
+-- wide characters and a table that starts right under prose
+--------------------------------------------------------------------------
+
+do
+  local d = display({
+    "| 名前 | 説明 |",
+    "|---|---|",
+    "| 値 | これはとても長い説明文であり、表のセルの中で折り返される必要があります。 |",
+  }, { width = 42 })
+  check("multibyte: every row fits the pane", maxwidth(d) <= 40, maxwidth(d))
+  check("multibyte: the body wrapped", count(d, function(l) return l:sub(1, #"│") == "│" end) > 2)
+  check("multibyte: no character was split", words(d):find("これはとても長い説明文", 1, true) ~= nil)
+end
+
+do
+  local d = display({
+    "here is the table:",
+    "| a | bbbb |",
+    "|---|---|",
+    "| cc | d |",
+  }, { width = 60 })
+  check("no blank line: the prose line is kept", d.lines[1] == "here is the table:", d.lines[1])
+  check("no blank line: the table still starts", d.lines[2]:sub(1, #"╭") == "╭", d.lines[2])
 end
 
 -- the text around a table still renders

@@ -101,8 +101,11 @@ reason (`error.data.details`) and is shown, not swallowed.
    Neovim wraps on the wrong width, breaking words. Decorative output has to be
    emitted as display text too. A block that can outgrow the pane — a table —
    therefore fits *itself*: the renderer wraps the cells (in `segments()`) and
-   keeps every row to the width it was given. One long display row means Neovim
-   wraps it and the box around it is gone.
+   keeps every boxed row to the width it was given. One long display row means
+   Neovim wraps it and the box around it is gone. The single exception is the
+   fallback for a table that cannot be boxed at its minimum column widths: it
+   keeps its source rows, exactly as the pane drew every table before D19, so
+   those rows may still be wider than the pane.
 4. **The visible buffer must not have a syntax-matched filetype.** Vim's own
    `markdown` syntax conceals fenced-code delimiters and would fight whatever
    the renderer drew.

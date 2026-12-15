@@ -64,9 +64,12 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
   rows: the separator row gives the column count and the alignment, each cell
   is rendered as inline markdown (the same chips, emphasis and file links as
   the surrounding text), and a table wider than the pane wraps *inside* its
-  cells so that no display line runs past the width. A table too wide to box
-  even at its minimum column width falls back to its source rows, and a
-  file link that a wrap splits across two rows stays plain text.
+  cells so that no boxed display line runs past the width. A file link that a
+  wrap splits across two rows is drawn as plain text, not as an underline that
+  cannot be opened. Two deliberate departures from GFM: a table too wide to box
+  even at its minimum column width falls back to its source rows, *unfitted*
+  (the behaviour before D19), and a line without a pipe ends the table instead
+  of becoming a body row, so prose written under a table stays prose.
 
 ## R6 — Code blocks
 
