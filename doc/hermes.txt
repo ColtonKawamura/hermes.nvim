@@ -64,7 +64,9 @@ at all is left as its source rows — those keep their source width, so a very
 wide one can still be wrapped by the pane. A line without a pipe ends the
 table, so a sentence written directly under one is prose and not another row.
 A file link that a wrap splits across two rows loses its underline and its
-target: it reads as code, and C-l has nothing to open.
+target, and keeps whatever styling the text itself had: a backticked path
+stays on its code chip, a markdown link's words read as plain text. C-l has
+nothing to open on either.
 
 Tool lines and the working indicator are drawn in a muted grey: the pane does
 not paint tool calls or its working indicator with the colorscheme's alert

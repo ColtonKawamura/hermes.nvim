@@ -68,6 +68,14 @@ local function valid_utf8(s)
       return false
     end
     if i + len - 1 > n then return false end
+    -- the first continuation byte also fixes the range: no overlongs, no
+    -- surrogates, nothing above U+10FFFF
+    local c2 = s:byte(i + 1)
+    if not c2 then return false end
+    if b == 0xE0 and (c2 < 0xA0 or c2 > 0xBF) then return false end
+    if b == 0xED and (c2 < 0x80 or c2 > 0x9F) then return false end
+    if b == 0xF0 and (c2 < 0x90 or c2 > 0xBF) then return false end
+    if b == 0xF4 and (c2 < 0x80 or c2 > 0x8F) then return false end
     for k = 1, len - 1 do
       local c = s:byte(i + k)
       if not c or c < 0x80 or c > 0xBF then return false end
@@ -356,10 +364,10 @@ end
 
 -- a pipe-only line is not a table (there is no cell to make a column of)
 do
-  check("degenerate: '|' over '|' is not a table",
-    display({ "|", "|", "x" }, { width = 60 }).lines[1]:find("╭", 1, true) == nil)
-  check("degenerate: '||' over '||' is not a table",
-    display({ "||", "||" }, { width = 60 }).lines[1]:find("╭", 1, true) == nil)
+  local d1 = display({ "|", "|", "x" }, { width = 60 })
+  check("degenerate: '|' over '|' stays source text", d1.lines[1] == "|", d1.lines[1])
+  local d2 = display({ "||", "||" }, { width = 60 })
+  check("degenerate: '||' over '||' stays source text", d2.lines[1] == "||", d2.lines[1])
 end
 
 -- columns are squeezed in two steps, so a 7-column table still boxes at 58
@@ -373,12 +381,14 @@ do
     end
     return display({ header[1], sep[1], body[1] }, { width = 60 })
   end
-  for _, cols in ipairs({ 5, 7 }) do
-    local d = table_of(cols)
-    check(("squeeze: %d columns still boxed at 58"):format(cols),
-      d.lines[1]:find("╭", 1, true) ~= nil, d.lines[1])
-    check(("squeeze: %d columns fit the pane"):format(cols), maxwidth(d) <= 58, maxwidth(d))
-  end
+  -- 5 columns fit without shrinking: the regression case for the first branch
+  local five = table_of(5)
+  check("no shrink: 5 columns still boxed at 58", five.lines[1]:find("╭", 1, true) ~= nil)
+  check("no shrink: 5 columns fit the pane", maxwidth(five) <= 58, maxwidth(five))
+  -- 7 columns need the second floor: that is the two-step squeeze
+  local seven = table_of(7)
+  check("squeeze: 7 columns still boxed at 58", seven.lines[1]:find("╭", 1, true) ~= nil, seven.lines[1])
+  check("squeeze: 7 columns fit the pane", maxwidth(seven) <= 58, maxwidth(seven))
 end
 
 --------------------------------------------------------------------------
@@ -400,10 +410,11 @@ do
     if not valid_utf8(l) then bad = bad + 1 end
   end
   check("multibyte: every line is valid UTF-8", bad == 0, bad)
-  -- and the cut is at a character boundary: the pieces rejoin to the source
+  -- and the cut is at a character boundary: joined back up, the whole sentence
+  -- is there, character for character
+  local body = "これはとても長い説明文であり、表のセルの中で折り返される必要があります。"
   local rej = words(d):gsub(" ", "")
-  check("multibyte: the characters are all still there",
-    rej:find("必要があります。", 1, true) ~= nil)
+  check("multibyte: every character survives, in order", rej:find(body, 1, true) ~= nil, rej)
 end
 
 do
