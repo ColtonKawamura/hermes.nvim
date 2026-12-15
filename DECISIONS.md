@@ -12,13 +12,16 @@ italic in solarized-osaka vivid, and a slanted `─` or `╭` reads as damage),
 every header row in `HermesBold` (a header that wraps is bold on
 each of its rows), every cell through the same `inline()` renderer as prose
 (chips, emphasis, file links). Column widths are the natural content widths
-when they fit the pane; otherwise they are shrunk proportionally to content
-with an 8-column floor and the cells word-wrap inside their box (`segments()`),
+when they fit the pane; otherwise they are shrunk proportionally to content,
+trying an 8-column floor first and a 4-column floor after it (each cell also
+costs 3 columns of wall, so an 8-only floor gave up on a 7-column table in a
+58-column pane), and the cells word-wrap inside their box (`segments()`),
 hard-breaking only a word longer than its column. Alignment comes from the
-separator row (`:--`, `--:`, `:-:`). A table that cannot be boxed even at the
-floor (too many columns) is emitted as its source rows, unfitted — what the
-pane did for every table before this — and a line without a pipe ends the table
-rather than becoming a body row, so prose under a table stays prose.
+separator row (`:--`, `--:`, `:-:`). A table that cannot be boxed even at a
+4-column floor is emitted as its source rows, unfitted — what the pane did for
+every table before this, and the one agreed exception to R5's "never the
+markdown source" — and a line without a pipe ends the table rather than
+becoming a body row, so prose under a table stays prose.
 **Why:** Colton, 2026-12-15 — "for my nvim set up, Markdown tables are not
 renderin gcorrectly" (sic), with a screenshot of a 167-column row wrapped
 mid-cell on a 58-column pane: the old output was one display line per source
@@ -36,8 +39,9 @@ group of its own instead); reusing `render-markdown.nvim` (third-party
 code in the editor — R1); swallowing pipe-less lines as body rows (GFM's rule,
 but it turns a sentence written right under a table into a table row).
 **Consequences:** a link split by a wrap loses its underline as well as its
-target, so it reads as plain text; the second and later rows of a wrapped cell
-keep their walls but carry no content of their own.
+target — it keeps whatever styling the text had, so a backticked path stays on
+its code chip and reads as code, not as a link; the second and later rows of a
+wrapped cell keep their walls but carry no content of their own.
 
 ## D18 — Treesitter is used when it is already there (the dependency exception)
 

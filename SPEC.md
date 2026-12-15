@@ -65,11 +65,15 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
   is rendered as inline markdown (the same chips, emphasis and file links as
   the surrounding text), and a table wider than the pane wraps *inside* its
   cells so that no boxed display line runs past the width. A file link that a
-  wrap splits across two rows is drawn as plain text, not as an underline that
-  cannot be opened. Two deliberate departures from GFM: a table too wide to box
-  even at its minimum column width falls back to its source rows, *unfitted*
-  (the behaviour before D19), and a line without a pipe ends the table instead
-  of becoming a body row, so prose written under a table stays prose.
+  wrap splits across two rows loses its underline and its target, so it reads
+  as code rather than as an underline that cannot be opened.
+- Two things here are deliberately not GFM. A line without a pipe ends the
+  table instead of becoming a body row, so prose written under a table stays
+  prose. And a table too wide to box even at its narrowest column width falls
+  back to its source rows — an explicit, agreed exception to "never the
+  markdown source" above (Colton, 2026-12-15: "fall back to today's raw
+  output"): those rows are emitted unfitted, exactly as every table was
+  drawn before D19, so one can still be wrapped by the pane.
 
 ## R6 — Code blocks
 

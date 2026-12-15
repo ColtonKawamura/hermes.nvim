@@ -49,6 +49,34 @@ local function has_group(d, row, g)
   return false
 end
 
+-- Is every byte of `s` part of a well-formed UTF-8 sequence? A wrap that cuts
+-- a multi-byte character in half leaves an orphan continuation byte.
+local function valid_utf8(s)
+  local i, n = 1, #s
+  while i <= n do
+    local b = s:byte(i)
+    local len
+    if b < 0x80 then
+      len = 1
+    elseif b >= 0xC2 and b <= 0xDF then
+      len = 2
+    elseif b >= 0xE0 and b <= 0xEF then
+      len = 3
+    elseif b >= 0xF0 and b <= 0xF4 then
+      len = 4
+    else
+      return false
+    end
+    if i + len - 1 > n then return false end
+    for k = 1, len - 1 do
+      local c = s:byte(i + k)
+      if not c or c < 0x80 or c > 0xBF then return false end
+    end
+    i = i + len
+  end
+  return true
+end
+
 -- Words of a rendered table, borders and padding removed. The borders are
 -- replaced one at a time: a Lua character class of multi-byte glyphs matches
 -- single BYTES and would mangle any non-ASCII cell text with them.
@@ -184,13 +212,29 @@ do
     "| 1 | `lua/hermes/render.lua` |",
   }, { width = 22, cwd = root })
   check("split link: nothing to open", #d.links == 0, #d.links)
-  local underlined = false
+  local underlined, chipped = false, false
   for _, op in ipairs(d.ops) do
     if op.g == "HermesLink" then underlined = true end
+    if op.g == "HermesCode" then chipped = true end
   end
   check("split link: not underlined either", not underlined)
+  -- it is still a code span, so the chip stays: what goes is the link
+  check("split link: the code chip stays", chipped)
   -- the identifier is hard-broken by the wrap, so only its halves survive
   check("split link: the text is kept", joined(d):find("ender.lua", 1, true) ~= nil)
+
+  -- the same for a markdown link, whose underline and target are one stretch
+  local md = display({
+    "| a | link |",
+    "|---|---|",
+    "| 1 | [render.lua](lua/hermes/render.lua) |",
+  }, { width = 18, cwd = root })
+  local md_underline = false
+  for _, op in ipairs(md.ops) do
+    if op.g == "HermesLink" then md_underline = true end
+  end
+  check("split md link: nothing to open", #md.links == 0, #md.links)
+  check("split md link: not underlined", not md_underline)
 end
 
 -- a file link inside a cell stays openable, with its own coordinates
@@ -295,12 +339,46 @@ do
     joined(d):find("| aaaa | bbbb | cccc |", 1, true) ~= nil, joined(d))
   -- documented departure (SPEC R5, D19): this one path keeps the source rows
   -- unfitted, exactly as the pane drew tables before, so it can exceed the pane
+  local same = #d.lines == #wide
+  if same then
+    for k = 1, #wide do
+      if d.lines[k] ~= wide[k] then same = false end
+    end
+  end
+  check("fallback: the lines are the source lines, word for word", same, #d.lines)
   local widest = 0
   for _, l in ipairs(wide) do
     local x = vim.fn.strdisplaywidth(l)
     if x > widest then widest = x end
   end
-  check("fallback: the rows are the source rows, unfitted", maxwidth(d) == widest, maxwidth(d))
+  check("fallback: unfitted, so it may be wider than the pane", maxwidth(d) == widest, maxwidth(d))
+end
+
+-- a pipe-only line is not a table (there is no cell to make a column of)
+do
+  check("degenerate: '|' over '|' is not a table",
+    display({ "|", "|", "x" }, { width = 60 }).lines[1]:find("╭", 1, true) == nil)
+  check("degenerate: '||' over '||' is not a table",
+    display({ "||", "||" }, { width = 60 }).lines[1]:find("╭", 1, true) == nil)
+end
+
+-- columns are squeezed in two steps, so a 7-column table still boxes at 58
+do
+  local function table_of(cols)
+    local header, sep, body = { "|" }, { "|" }, { "|" }
+    for k = 1, cols do
+      header[1] = header[1] .. " h" .. k .. " |"
+      sep[1] = sep[1] .. "---|"
+      body[1] = body[1] .. " value" .. k .. " |"
+    end
+    return display({ header[1], sep[1], body[1] }, { width = 60 })
+  end
+  for _, cols in ipairs({ 5, 7 }) do
+    local d = table_of(cols)
+    check(("squeeze: %d columns still boxed at 58"):format(cols),
+      d.lines[1]:find("╭", 1, true) ~= nil, d.lines[1])
+    check(("squeeze: %d columns fit the pane"):format(cols), maxwidth(d) <= 58, maxwidth(d))
+  end
 end
 
 --------------------------------------------------------------------------
@@ -315,7 +393,17 @@ do
   }, { width = 42 })
   check("multibyte: every row fits the pane", maxwidth(d) <= 40, maxwidth(d))
   check("multibyte: the body wrapped", count(d, function(l) return l:sub(1, #"│") == "│" end) > 2)
-  check("multibyte: no character was split", words(d):find("これはとても長い説明文", 1, true) ~= nil)
+  check("multibyte: the phrase survives the wrap", words(d):find("これはとても長い説明文", 1, true) ~= nil)
+  -- every emitted line must be well-formed UTF-8: no glyph cut in half
+  local bad = 0
+  for _, l in ipairs(d.lines) do
+    if not valid_utf8(l) then bad = bad + 1 end
+  end
+  check("multibyte: every line is valid UTF-8", bad == 0, bad)
+  -- and the cut is at a character boundary: the pieces rejoin to the source
+  local rej = words(d):gsub(" ", "")
+  check("multibyte: the characters are all still there",
+    rej:find("必要があります。", 1, true) ~= nil)
 end
 
 do

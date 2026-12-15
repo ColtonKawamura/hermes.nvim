@@ -740,25 +740,35 @@ function M.to_display(src, opts)
     if total <= budget then
       widths = nat
     else
-      local floorw, spare, used, spare_total = {}, {}, 0, 0
-      for k = 1, cols do
-        floorw[k] = math.min(nat[k], 8)
-        spare[k] = nat[k] - floorw[k]
-        used = used + floorw[k]
-        spare_total = spare_total + spare[k]
+      -- Two attempts: roomy cells first, then the narrowest usable ones. Every
+      -- cell also costs 3 columns of wall, so a floor of 8 gives up on a
+      -- 7-column table in a 58-column pane while a floor of 4 still boxes it.
+      for _, floor in ipairs({ 8, 4 }) do
+        local floorw, spare, used, spare_total = {}, {}, 0, 0
+        for k = 1, cols do
+          floorw[k] = math.min(nat[k], floor)
+          spare[k] = nat[k] - floorw[k]
+          used = used + floorw[k]
+          spare_total = spare_total + spare[k]
+        end
+        local rem = budget - used
+        if rem >= 0 then
+          local widest, best, assigned = 1, -1, 0
+          for k = 1, cols do
+            widths[k] = floorw[k]
+              + (spare_total > 0 and math.floor(rem * spare[k] / spare_total) or 0)
+            assigned = assigned + widths[k]
+            if spare[k] > best then widest, best = k, spare[k] end
+          end
+          widths[widest] = widths[widest] + (budget - assigned)
+          break
+        end
       end
-      if budget - used < 0 or budget < cols then
-        -- more columns than the pane can box: leave the source rows as text
+      if #widths == 0 then
+        -- more columns than the pane can box at all: leave the source rows
         for n = i, j - 1 do emit_inline(inline(ctx, src[n])) end
         return j
       end
-      local rem, widest, best, assigned = budget - used, 1, -1, 0
-      for k = 1, cols do
-        widths[k] = floorw[k] + (spare_total > 0 and math.floor(rem * spare[k] / spare_total) or 0)
-        assigned = assigned + widths[k]
-        if spare[k] > best then widest, best = k, spare[k] end
-      end
-      widths[widest] = widths[widest] + (budget - assigned)
     end
     local function rule(left, mid, right)
       local parts = {}
