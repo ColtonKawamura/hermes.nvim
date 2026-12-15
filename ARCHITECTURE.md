@@ -11,7 +11,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
-| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math); the pane's highlight groups, two of them computed from the scheme |
+| `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math, pipe tables); the pane's highlight groups, two of them computed from the scheme |
 | `syntax.lua` | code highlighting: a treesitter parser when one is installed (string parser + `highlights` query), else Neovim's bundled `syntax/` files via `synID()` |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
 | `typeset.lua` | LaTeX → allowlist → sandboxed tectonic → sips → PNG cache; sent inline (t=d) with Kitty placeholders (D12) |
@@ -99,7 +99,10 @@ reason (`error.data.details`) and is shown, not swallowed.
    source (conceal, `virt_text`) makes the buffer's logical width differ from
    the screen, so source stays visible where different content was wanted and
    Neovim wraps on the wrong width, breaking words. Decorative output has to be
-   emitted as display text too.
+   emitted as display text too. A block that can outgrow the pane — a table —
+   therefore fits *itself*: the renderer wraps the cells (in `segments()`) and
+   keeps every row to the width it was given. One long display row means Neovim
+   wraps it and the box around it is gone.
 4. **The visible buffer must not have a syntax-matched filetype.** Vim's own
    `markdown` syntax conceals fenced-code delimiters and would fight whatever
    the renderer drew.

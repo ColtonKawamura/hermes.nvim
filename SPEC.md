@@ -60,6 +60,13 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
   syntax colours: the nearest fenced block above the span, else the filetype of
   the file in the code window (a span has no fence of its own). `setup({
   inline_code_syntax = false })` leaves inline code plain on the chip.
+- Pipe tables are drawn as a box fitted to the pane, never as their source
+  rows: the separator row gives the column count and the alignment, each cell
+  is rendered as inline markdown (the same chips, emphasis and file links as
+  the surrounding text), and a table wider than the pane wraps *inside* its
+  cells so that no display line runs past the width. A table too wide to box
+  even at its minimum column width falls back to its source rows, and a
+  file link that a wrap splits across two rows stays plain text.
 
 ## R6 — Code blocks
 

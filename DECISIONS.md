@@ -2,6 +2,34 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D19 — Pipe tables are boxed and fitted to the pane, wrapping cells
+
+**Decision:** a GFM pipe table (a row with a pipe, then a separator row of the
+same width) is drawn as a box: `╭─┬─╮` / `│ │ │` / `├─┼─┤` / `╰─┴─╯`, borders in
+`HermesRule`, header cells in `HermesBold`, every cell through the same
+`inline()` renderer as prose (chips, emphasis, file links). Column widths are
+the natural content widths when they fit the pane; otherwise they are shrunk
+proportionally to content with an 8-column floor and the cells word-wrap
+inside their box (`segments()`), hard-breaking only a word longer than its
+column. Alignment comes from the separator row (`:--`, `--:`, `:-:`). A table
+that cannot be boxed even at the floor (too many columns) is emitted as its
+source rows, which is what the pane did for every table before this.
+**Why:** Colton, 2026-12-15 — "Markdown tables are not rendering correctly",
+with a screenshot of a 167-column row wrapped mid-cell on a 58-column pane:
+the old output was one display line per source row, so nvim wrapped the line
+and the grid collapsed. Wrapping the cells is the only shape that keeps the box
+aligned, and it matches what `render-markdown.nvim` already does for his `.md`
+files, so one look in both places.
+**Rejected:** leaving the rows raw with `wrap` off (the tail of a wide table is
+then simply invisible); truncating a column with `…` (drops what the model
+said); equal-width columns (the narrow `Param` column then steals space from
+the prose column); a new highlight group for the borders (invariant 15 says a
+look-encoding group must be computed, and `HermesRule` already is the muted
+decorative line the pane draws); reusing `render-markdown.nvim` (third-party
+code in the editor — R1).
+**Consequences:** a link split by a wrap stays plain text; the second and later
+rows of a wrapped cell keep their walls but carry no content of their own.
+
 ## D18 — Treesitter is used when it is already there (the dependency exception)
 
 **Decision:** `syntax.runs()` tries a treesitter parser first — the language's

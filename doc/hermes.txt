@@ -55,6 +55,14 @@ the function colour, because Neovim's own syntax files leave call sites
 uncoloured in several languages (Julia among them). A name the syntax file
 already colours — a keyword, a string, a comment — keeps its own colour.
 
+A markdown pipe table is drawn as a box, not as its source rows: the separator
+row gives the columns and their alignment (`:--`, `--:`, `:-:`), each cell is
+rendered like the text around it (inline code keeps its chip, a file reference
+stays openable), and a table wider than the pane wraps *inside* its cells so
+that every row stays within the pane. Only a table with too many columns to fit
+at all is left as its source rows. A file link that a wrap splits across two
+rows is drawn as plain text.
+
 Tool lines and the working indicator are drawn in a muted grey: the pane does
 not paint tool calls or its working indicator with the colorscheme's alert
 colour, so red (or whatever your scheme uses for errors) means something went
