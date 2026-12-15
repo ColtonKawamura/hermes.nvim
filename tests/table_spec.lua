@@ -1,0 +1,289 @@
+-- Headless spec for GFM pipe tables.
+--
+-- A table is a block with its own layout: the separator row gives the column
+-- count and the alignment, and the box is fitted to the pane by wrapping the
+-- CELLS, never by letting a display line run past the width (a wrapped display
+-- line breaks the grid — ARCHITECTURE invariant 3).
+--
+-- Run: tests/run.sh
+
+local root = vim.env.HERMES_PLUGIN_DIR or vim.fn.getcwd()
+package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
+
+local failures, checks = {}, 0
+local function check(name, cond, detail)
+  checks = checks + 1
+  if not cond then failures[#failures + 1] = name .. (detail and (": " .. tostring(detail)) or "") end
+end
+
+local render = require("hermes.render")
+render.define_highlights()
+
+local function display(src, opts)
+  opts = opts or {}
+  opts.width = opts.width or 60
+  return render.to_display(src, opts)
+end
+
+local function joined(d) return table.concat(d.lines, "\n") end
+
+local function maxwidth(d)
+  local m = 0
+  for _, l in ipairs(d.lines) do
+    local w = vim.fn.strdisplaywidth(l)
+    if w > m then m = w end
+  end
+  return m
+end
+
+local function count(d, pred)
+  local n = 0
+  for _, l in ipairs(d.lines) do if pred(l) then n = n + 1 end end
+  return n
+end
+
+local function has_group(d, row, g)
+  for _, op in ipairs(d.ops) do
+    if op.row == row and op.g == g then return true end
+  end
+  return false
+end
+
+-- Words of a rendered table, borders and padding removed.
+local function words(d)
+  local text = joined(d)
+  text = text:gsub("[╭┬╮├┼┤╰┴╯│─]", " ")
+  return text:gsub("%s+", " ")
+end
+
+local WIDE = {
+  "| Param | Field it types | Meaning |",
+  "|---|---|---|",
+  "| `D` | `contacts::ContactTable{D}` | spatial dimension, 2 or 3, exposed via `ndims(p)` and drives the pressure and the show methods. |",
+  "| `NR` | carried from the system | rotational degrees of freedom: 1 in 2D (scalar rotation about the out of plane axis), 3 in 3D. |",
+}
+
+--------------------------------------------------------------------------
+-- a wide table is boxed and fitted to the pane
+--------------------------------------------------------------------------
+
+do
+  for _, w in ipairs({ 44, 58, 100 }) do
+    local d = display(WIDE, { width = w + 2 }) -- to_display's width is 2 smaller
+    local budget = w
+    check(("width %d: nothing is wider than the pane"):format(w), maxwidth(d) <= budget, maxwidth(d))
+    check(("width %d: box top"):format(w), d.lines[1]:sub(1, #"╭") == "╭")
+    check(("width %d: box bottom"):format(w),
+      d.lines[#d.lines]:sub(1, #"╰") == "╰")
+    local sides = count(d, function(l) return l:sub(1, #"│") == "│" and l:sub(-#"│") == "│" end)
+    check(("width %d: every row keeps both walls"):format(w), sides >= 4, sides)
+    check(("width %d: no raw pipe row left"):format(w), not joined(d):find("|---|---|---|", 1, true))
+    check(("width %d: cells wrapped onto several rows"):format(w),
+      count(d, function(l) return l:sub(1, #"│") == "│" end) > 3)
+  end
+end
+
+--------------------------------------------------------------------------
+-- content survives the wrapping
+--------------------------------------------------------------------------
+
+do
+  local d = display(WIDE, { width = 62 })
+  local text = words(d)
+  for _, phrase in ipairs({
+    "spatial dimension", "2 or 3", "ndims(p)", "the pressure",
+    "rotational degrees of freedom", "scalar rotation", "show methods",
+  }) do
+    check("kept: " .. phrase, text:find(phrase, 1, true) ~= nil)
+  end
+  -- the header wraps at this width, so each word stands alone
+  check("kept: header word", text:find("Field", 1, true) ~= nil and text:find("types", 1, true) ~= nil)
+  check("kept: backticks are gone", text:find("`", 1, true) == nil)
+  check("kept: no source row left whole", not joined(d):find("| `D` |", 1, true))
+
+  local wide = display(WIDE, { width = 121 })
+  check("kept: the header text on one row when there is room",
+    joined(wide):find("Field it types", 1, true) ~= nil)
+end
+
+-- a column that fits keeps its long token intact
+do
+  local d = display({
+    "| call | what |",
+    "|---|---|",
+    "| `contacts::ContactTable{D}` | the table |",
+  }, { width = 120 })
+  check("token: a wide pane keeps the identifier whole",
+    joined(d):find("contacts::ContactTable{D}", 1, true) ~= nil)
+  check("token: one row per source row", count(d, function(l) return l:sub(1, #"│") == "│" end) == 2)
+end
+
+--------------------------------------------------------------------------
+-- a table that fits is not wrapped, and the columns are padded
+--------------------------------------------------------------------------
+
+do
+  local d = display({
+    "| a | bbbb |",
+    "|---|---|",
+    "| cc | d |",
+  }, { width = 60 })
+  check("narrow: box drawn", d.lines[1]:sub(1, #"╭") == "╭")
+  check("narrow: header aligned", d.lines[2] == "│ a  │ bbbb │", d.lines[2])
+  check("narrow: body aligned", d.lines[4] == "│ cc │ d    │", d.lines[4])
+end
+
+--------------------------------------------------------------------------
+-- alignment comes from the separator row
+--------------------------------------------------------------------------
+
+do
+  local d = display({
+    "| num | mid |",
+    "| ---: | :---: |",
+    "| 7 | x |",
+  }, { width = 60 })
+  check("align: right pads on the left", d.lines[4]:find("│   7 │", 1, true) ~= nil, d.lines[4])
+  check("align: centre splits the padding", d.lines[4]:find("│  x  │", 1, true) ~= nil, d.lines[4])
+end
+
+--------------------------------------------------------------------------
+-- inline markdown inside a cell
+--------------------------------------------------------------------------
+
+do
+  local d = display(WIDE, { width = 62 })
+  local chip = false
+  for row = 0, #d.lines - 1 do
+    if has_group(d, row, "HermesCode") then chip = true end
+  end
+  check("inline: an inline code span keeps its chip", chip)
+  check("inline: the header is bold", has_group(d, 1, "HermesBold"))
+  check("inline: borders use the rule group", has_group(d, 0, "HermesRule"))
+  check("inline: no chip leaks onto the border row", not has_group(d, 0, "HermesCode"))
+end
+
+-- a file link inside a cell stays openable, with its own coordinates
+do
+  local d = display({
+    "| file | what |",
+    "|---|---|",
+    "| `lua/hermes/render.lua` | the renderer |",
+  }, { width = 70, cwd = root })
+  check("link: found in a cell", #d.links == 1, #d.links)
+  if d.links[1] then
+    local path = d.links[1].path or ""
+    check("link: resolves to the real file", path:sub(-#"hermes/render.lua") == "hermes/render.lua", path)
+    check("link: underlined", (function()
+      for _, op in ipairs(d.ops) do
+        if op.row == 3 and op.g == "HermesLink" and op.s < d.links[1].e and op.e > d.links[1].s then
+          return true
+        end
+      end
+      return false
+    end)())
+  end
+end
+
+--------------------------------------------------------------------------
+-- what is NOT a table
+--------------------------------------------------------------------------
+
+do
+  local d = display({ "a | b", "---", "text" }, { width = 60 })
+  check("guard: a one-cell separator is a setext heading, not a table",
+    joined(d):find("╭", 1, true) == nil, joined(d))
+
+  local d2 = display({ "Title", "---", "body" }, { width = 60 })
+  check("guard: no pipe, no table", joined(d2):find("╭", 1, true) == nil)
+
+  local d3 = display({ "a | b", "x | y" }, { width = 60 })
+  check("guard: two pipe lines without a separator are text",
+    joined(d3):find("╭", 1, true) == nil and joined(d3):find("a | b", 1, true) ~= nil)
+
+  local d4 = display({ "| a | b |", "|---|---|---|", "| 1 | 2 | |" }, { width = 60 })
+  check("guard: a separator of a different width is not a table",
+    joined(d4):find("╭", 1, true) == nil)
+end
+
+--------------------------------------------------------------------------
+-- edge cases
+--------------------------------------------------------------------------
+
+-- no leading pipes: GFM allows them
+do
+  local d = display({ "a | b", "---|---", "1 | 2" }, { width = 60 })
+  check("no leading pipe: still a table", d.lines[1]:sub(1, #"╭") == "╭")
+  check("no leading pipe: both columns kept", d.lines[2] == "│ a │ b │", d.lines[2])
+end
+
+-- an escaped pipe is text, not a column break
+do
+  local d = display({ "| a \\| b | c |", "|---|---|", "| 1 | 2 |" }, { width = 60 })
+  check("escaped pipe: two columns", d.lines[2]:find("│ a | b │", 1, true) ~= nil, d.lines[2])
+end
+
+-- a short body row is padded, not an error
+do
+  local d = display({ "| a | b |", "|---|---|", "| only |" }, { width = 60 })
+  check("short row: rendered", d.lines[1]:sub(1, #"╭") == "╭")
+  check("short row: padded", d.lines[4] == "│ only │   │", d.lines[4])
+end
+
+-- header and separator with no body
+do
+  local d = display({ "| a | b |", "|---|---|" }, { width = 60 })
+  check("header only: box closed", d.lines[#d.lines]:sub(1, #"╰") == "╰")
+  check("header only: no mid rule", count(d, function(l) return l:sub(1, #"├") == "├" end) == 0)
+end
+
+-- too many columns for the pane: fall back to the source rows
+do
+  local wide = {
+    "| aaaa | bbbb | cccc | dddd | eeee | ffff | gggg | hhhh | iiii |",
+    "|---|---|---|---|---|---|---|---|---|",
+    "| 1111 | 2222 | 3333 | 4444 | 5555 | 6666 | 7777 | 8888 | 9999 |",
+  }
+  local d = display(wide, { width = 40 })
+  check("fallback: no box when the columns cannot fit", joined(d):find("╭", 1, true) == nil)
+  check("fallback: the source rows are still readable",
+    joined(d):find("| aaaa | bbbb | cccc |", 1, true) ~= nil, joined(d))
+end
+
+-- the text around a table still renders
+do
+  local d = display({
+    "before the table",
+    "",
+    "| a | bbbb |",
+    "|---|---|",
+    "| cc | d |",
+    "",
+    "after the table",
+  }, { width = 60 })
+  local text = joined(d)
+  check("neighbour: text before the table kept", text:find("before the table", 1, true) ~= nil)
+  check("neighbour: text after the table kept", text:find("after the table", 1, true) ~= nil)
+  check("neighbour: the table is between them",
+    (text:find("╭", 1, true) or 0) > (text:find("before the table", 1, true) or 0))
+end
+
+-- a streaming table with an unfinished body still draws
+do
+  local d = display({ "| a | b |", "|---|---|", "| 1 | 2", "" }, { width = 60 })
+  check("streaming: header and one body row", count(d, function(l) return l:sub(1, #"│") == "│" end) == 2)
+end
+
+--------------------------------------------------------------------------
+-- report
+--------------------------------------------------------------------------
+
+local out = {}
+if #failures == 0 then
+  out[#out + 1] = ("OK: %d checks passed"):format(checks)
+else
+  out[#out + 1] = ("FAILED %d of %d checks"):format(#failures, checks)
+  for _, f in ipairs(failures) do out[#out + 1] = "  - " .. f end
+end
+vim.fn.writefile(out, vim.env.HERMES_OUT or "/dev/stdout")
+vim.cmd("qa")

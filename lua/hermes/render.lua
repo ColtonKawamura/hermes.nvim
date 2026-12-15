@@ -539,6 +539,98 @@ local function find_fence_close(lines, from)
   return nil
 end
 
+--------------------------------------------------------------------------
+-- pipe tables (GFM)
+--------------------------------------------------------------------------
+
+--- One row of a pipe table -> its cells. The leading and the trailing pipe are
+--- optional; `\|` is a literal pipe inside a cell.
+local function split_row(line)
+  local t = trim(line)
+  if t:sub(1, 1) == "|" then t = trim(t:sub(2)) end
+  if t:sub(-1) == "|" and t:sub(-2, -2) ~= "\\" then t = trim(t:sub(1, -2)) end
+  local cells, cur, i = {}, {}, 1
+  while i <= #t do
+    if t:sub(i, i + 1) == "\\|" then
+      cur[#cur + 1] = "|"
+      i = i + 2
+    elseif t:sub(i, i) == "|" then
+      cells[#cells + 1] = trim(table.concat(cur))
+      cur = {}
+      i = i + 1
+    else
+      cur[#cur + 1] = t:sub(i, i)
+      i = i + 1
+    end
+  end
+  cells[#cells + 1] = trim(table.concat(cur))
+  return cells
+end
+
+--- The `|---|:--:|` row -> its cells, or nil when the line is not one. A line
+--- with no pipe is never a separator (`---` under a paragraph is a setext
+--- heading) and a table needs at least two columns.
+local function separator_cells(line)
+  if not line:find("|", 1, true) then return nil end
+  local cells = split_row(line)
+  if #cells < 2 then return nil end
+  for _, c in ipairs(cells) do
+    if not c:match("^:?-+:?$") then return nil end
+  end
+  return cells
+end
+
+--- Is the line at `i` the header row of a pipe table?
+local function table_start(src, i)
+  local line = src[i] or ""
+  if not line:find("|", 1, true) then return false end
+  local seps = separator_cells(src[i + 1] or "")
+  if not seps then return false end
+  return #split_row(line) == #seps
+end
+
+--- Split rendered cell text into pieces of at most `w` display columns,
+--- breaking at spaces and hard-breaking only a word longer than the cell.
+--- Returns { s, e } byte ranges (1-based, inclusive) into `text`.
+local function segments(text, w)
+  local n = #text
+  if n == 0 then return { { s = 0, e = 0 } } end
+  -- UTF-8: a character starts on any byte that is not a continuation byte.
+  local starts = {}
+  for i = 1, n do
+    local b = text:byte(i)
+    if b < 0x80 or b >= 0xC0 then starts[#starts + 1] = i end
+  end
+  local function at(k) return starts[k], (starts[k + 1] and starts[k + 1] - 1) or n end
+  local out, ci = {}, 1
+  while ci <= #starts do
+    local s = starts[ci]
+    local cols, space, k = 0, nil, ci
+    while k <= #starts do
+      local cs, ce = at(k)
+      local ch = text:sub(cs, ce)
+      local cw = vim.fn.strdisplaywidth(ch)
+      if cols + cw > w and k > ci then break end
+      cols = cols + cw
+      if ch == " " then space = k end
+      k = k + 1
+      if cols >= w then break end
+    end
+    local stop = math.max(ci, k - 1)
+    if space and space > ci and space <= stop and k <= #starts then stop = space - 1 end
+    local _, e = at(stop)
+    out[#out + 1] = { s = s, e = e }
+    ci = stop + 1
+    while ci <= #starts do
+      local cs, ce = at(ci)
+      if text:sub(cs, ce) ~= " " then break end
+      ci = ci + 1
+    end
+  end
+  if #out == 0 then out[1] = { s = 0, e = 0 } end
+  return out
+end
+
 --- Build display lines + highlight spans from markdown source lines.
 --- opts.width  usable pane width (borders and rules)
 --- opts.busy   append the "thinking" line
@@ -587,6 +679,153 @@ function M.to_display(src, opts)
 
   local function bar(len, left)
     return (left or "") .. string.rep(RULE, math.max(1, len))
+  end
+
+  -- A GFM pipe table: the separator row gives the column count and the
+  -- alignment, every cell is rendered as inline markdown, and a table too wide
+  -- for the pane wraps *inside* its cells. A wrapped display line would break
+  -- the grid (invariant 3: drawn text equals buffer text), so the widths are
+  -- fitted here. Returns the first source line after the table.
+  local function push_table(i)
+    local header = split_row(src[i])
+    local seps = separator_cells(src[i + 1])
+    local cols = #header
+    local align, rows = {}, {}
+    for k = 1, cols do
+      local c = seps[k]
+      if c:sub(1, 1) == ":" and c:sub(-1) == ":" then
+        align[k] = "center"
+      elseif c:sub(-1) == ":" then
+        align[k] = "right"
+      else
+        align[k] = "left"
+      end
+    end
+    local j = i + 2
+    while j <= #src and trim(src[j]) ~= "" and src[j]:find("|", 1, true) do
+      local cells = split_row(src[j])
+      local r = {}
+      for k = 1, cols do r[k] = cells[k] or "" end
+      rows[#rows + 1] = r
+      j = j + 1
+    end
+    local function render(cells)
+      local r = {}
+      for k = 1, cols do
+        local text, spans, links = inline(ctx, cells[k] or "")
+        r[k] = { text = text, spans = spans, links = links }
+      end
+      return r
+    end
+    local body = { render(header) }
+    for n = 1, #rows do body[n + 1] = render(rows[n]) end
+    -- natural widths, then fit them to the pane
+    local nat, total = {}, 0
+    for k = 1, cols do
+      local w = 1
+      for n = 1, #body do
+        local tw = vim.fn.strdisplaywidth(body[n][k].text)
+        if tw > w then w = tw end
+      end
+      nat[k] = w
+      total = total + w
+    end
+    local budget = width - 3 * cols - 1
+    local widths = {}
+    if total <= budget then
+      widths = nat
+    else
+      local floorw, spare, used, spare_total = {}, {}, 0, 0
+      for k = 1, cols do
+        floorw[k] = math.min(nat[k], 8)
+        spare[k] = nat[k] - floorw[k]
+        used = used + floorw[k]
+        spare_total = spare_total + spare[k]
+      end
+      if budget - used < 0 or budget < cols then
+        -- more columns than the pane can box: leave the source rows as text
+        for n = i, j - 1 do emit_inline(inline(ctx, src[n])) end
+        return j
+      end
+      local rem, widest, best, assigned = budget - used, 1, -1, 0
+      for k = 1, cols do
+        widths[k] = floorw[k] + (spare_total > 0 and math.floor(rem * spare[k] / spare_total) or 0)
+        assigned = assigned + widths[k]
+        if spare[k] > best then widest, best = k, spare[k] end
+      end
+      widths[widest] = widths[widest] + (budget - assigned)
+    end
+    local function rule(left, mid, right)
+      local parts = {}
+      for k = 1, cols do
+        parts[#parts + 1] = string.rep(RULE, widths[k] + 2) .. (k < cols and mid or right)
+      end
+      return left .. table.concat(parts)
+    end
+    local function push_row(cellset, bold)
+      local segs, height = {}, 1
+      for k = 1, cols do
+        segs[k] = segments(cellset[k].text, widths[k])
+        if #segs[k] > height then height = #segs[k] end
+      end
+      for n = 1, height do
+        local buf, spans, links = { "│ " }, {}, {}
+        local col = #"│ "
+        for k = 1, cols do
+          local seg = segs[k][n]
+          local piece = seg and cellset[k].text:sub(seg.s, seg.e) or ""
+          -- spans and links are 0-based with an exclusive end; `segments`
+          -- speaks 1-based inclusive byte ranges, so shift once here
+          local s0, e0 = (seg and seg.s - 1) or 0, (seg and seg.e) or 0
+          local need = math.max(0, widths[k] - (seg and vim.fn.strdisplaywidth(piece) or 0))
+          local left_pad, right_pad = 0, need
+          if align[k] == "right" then
+            left_pad, right_pad = need, 0
+          elseif align[k] == "center" then
+            left_pad = math.floor(need / 2)
+            right_pad = need - left_pad
+          end
+          buf[#buf + 1] = string.rep(" ", left_pad)
+          col = col + left_pad
+          buf[#buf + 1] = piece
+          if seg then
+            if bold and n == 1 then
+              spans[#spans + 1] = { s = col, e = col + #piece, g = "HermesBold" }
+            end
+            for _, sp in ipairs(cellset[k].spans) do
+              local cs = math.max(sp.s, s0)
+              local ce = math.min(sp.e, e0)
+              if ce > cs then
+                spans[#spans + 1] = { s = col + cs - s0, e = col + ce - s0, g = sp.g }
+              end
+            end
+            -- only a link that lands whole on this row stays openable
+            for _, l in ipairs(cellset[k].links) do
+              if l.s >= s0 and l.e <= e0 then
+                links[#links + 1] = {
+                  s = col + l.s - s0, e = col + l.e - s0, path = l.path, line = l.line,
+                }
+              end
+            end
+          end
+          col = col + #piece
+          buf[#buf + 1] = string.rep(" ", right_pad)
+          col = col + right_pad
+          local sep = k < cols and " │ " or " │"
+          buf[#buf + 1] = sep
+          col = col + #sep
+        end
+        emit_inline(table.concat(buf), spans, links)
+      end
+    end
+    emit(rule("╭", "┬", "╮"), "HermesRule")
+    push_row(body[1], true)
+    if #body > 1 then
+      emit(rule("├", "┼", "┤"), "HermesRule")
+      for n = 2, #body do push_row(body[n]) end
+    end
+    emit(rule("╰", "┴", "╯"), "HermesRule")
+    return j
   end
 
   local i = 1
@@ -707,6 +946,10 @@ function M.to_display(src, opts)
           emit(a == "" and "" or ("  " .. a), "HermesMath")
         end
       end
+
+    elseif table_start(src, i) then
+      i = push_table(i)
+      blanks = 0
 
     elseif line:match("^%s*#+%s") then
       local hashes, text = line:match("^(#+)%s+(.*)$")
