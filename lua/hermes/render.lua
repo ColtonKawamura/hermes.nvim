@@ -161,6 +161,11 @@ function M.define_highlights()
   set("HermesBullet", { link = first_existing({ "Special" }, "Special") })
   set("HermesQuote", { link = first_existing({ "Comment" }, "Comment"), italic = true })
   set("HermesRule", { link = first_existing({ "Comment" }, "Comment") })
+  -- A table frame is a line, not a comment: `Comment` is italic in several
+  -- schemes (solarized-osaka vivid among them) and a slanted ─ or ╭ reads as
+  -- damage. The frame takes Comment's colour without the slant (D19).
+  local comment = hl_of(first_existing({ "Comment" }, "Comment"))
+  set("HermesTableBorder", { fg = comment and comment.fg or nil, italic = false })
   set("HermesLink", { link = first_existing({ "Underlined" }, "Underlined") })
   set("HermesMath", { link = first_existing({ "Function" }, "Function"), bold = true })
   -- a call site in a code block: Vim's julia syntax leaves these uncoloured
@@ -771,8 +776,8 @@ function M.to_display(src, opts)
       for n = 1, height do
         local buf, spans, links = { "│ " }, {}, {}
         local col = #"│ "
-        -- the walls are the same decorative line as the rules (D19)
-        spans[#spans + 1] = { s = 0, e = #"│", g = "HermesRule" }
+        -- the walls are the same frame as the rules (D19)
+        spans[#spans + 1] = { s = 0, e = #"│", g = "HermesTableBorder" }
         for k = 1, cols do
           local seg = segs[k][n]
           local piece = seg and cellset[k].text:sub(seg.s, seg.e) or ""
@@ -833,19 +838,19 @@ function M.to_display(src, opts)
           col = col + right_pad
           local sep = k < cols and " │ " or " │"
           buf[#buf + 1] = sep
-          spans[#spans + 1] = { s = col + 1, e = col + 1 + #"│", g = "HermesRule" }
+          spans[#spans + 1] = { s = col + 1, e = col + 1 + #"│", g = "HermesTableBorder" }
           col = col + #sep
         end
         emit_inline(table.concat(buf), spans, links)
       end
     end
-    emit(rule("╭", "┬", "╮"), "HermesRule")
+    emit(rule("╭", "┬", "╮"), "HermesTableBorder")
     push_row(body[1], true)
     if #body > 1 then
-      emit(rule("├", "┼", "┤"), "HermesRule")
+      emit(rule("├", "┼", "┤"), "HermesTableBorder")
       for n = 2, #body do push_row(body[n]) end
     end
-    emit(rule("╰", "┴", "╯"), "HermesRule")
+    emit(rule("╰", "┴", "╯"), "HermesTableBorder")
     return j
   end
 

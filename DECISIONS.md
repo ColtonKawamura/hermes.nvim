@@ -7,7 +7,9 @@ Newest first. Each entry: what was chosen, why, and what was rejected.
 **Decision:** a GFM pipe table (a row with a pipe, then a separator row of the
 same width, one column included) is drawn as a box: `╭─┬─╮` / `│ │ │` /
 `├─┼─┤` / `╰─┴─╯`, the horizontal rules *and* the vertical walls in
-`HermesRule`, every header row in `HermesBold` (a header that wraps is bold on
+`HermesTableBorder` (Comment's colour with the italic dropped — `Comment` is
+italic in solarized-osaka vivid, and a slanted `─` or `╭` reads as damage),
+every header row in `HermesBold` (a header that wraps is bold on
 each of its rows), every cell through the same `inline()` renderer as prose
 (chips, emphasis, file links). Column widths are the natural content widths
 when they fit the pane; otherwise they are shrunk proportionally to content
@@ -28,9 +30,9 @@ cells` — so the two surfaces look the same.
 **Rejected:** leaving the rows raw with `wrap` off (the tail of a wide table is
 then simply invisible); truncating a column with `…` (drops what the model
 said); equal-width columns (the narrow `Param` column then steals space from
-the prose column); a new highlight group for the borders (invariant 15 says a
-look-encoding group must be computed, and `HermesRule` already is the muted
-decorative line the pane draws); reusing `render-markdown.nvim` (third-party
+the prose column); linking the frame to `HermesRule` like the other rules (it
+follows `Comment`, which is italic in this scheme, so the frame got a computed
+group of its own instead); reusing `render-markdown.nvim` (third-party
 code in the editor — R1); swallowing pipe-less lines as body rows (GFM's rule,
 but it turns a sentence written right under a table into a table row).
 **Consequences:** a link split by a wrap loses its underline as well as its

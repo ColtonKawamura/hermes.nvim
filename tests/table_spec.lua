@@ -164,10 +164,16 @@ do
   check("inline: the header is bold", has_group(d, 1, "HermesBold"))
   -- the header wraps at 62, so its second row is a header row too
   check("inline: a wrapped header stays bold", has_group(d, 2, "HermesBold"))
-  check("inline: borders use the rule group", has_group(d, 0, "HermesRule"))
-  check("inline: the walls use the rule group", has_group(d, 1, "HermesRule"))
-  check("inline: a body row's walls too", has_group(d, 5, "HermesRule"))
+  check("inline: the frame has its own group", has_group(d, 0, "HermesTableBorder"))
+  check("inline: the walls are part of the frame", has_group(d, 1, "HermesTableBorder"))
+  check("inline: a body row's walls too", has_group(d, 5, "HermesTableBorder"))
   check("inline: no chip leaks onto the border row", not has_group(d, 0, "HermesCode"))
+
+  -- the frame must not inherit Comment's italic: a slanted ─ or ╭ reads as
+  -- damage in the terminal (D19)
+  local hl = vim.api.nvim_get_hl(0, { name = "HermesTableBorder" })
+  check("frame: the comment colour", hl.fg ~= nil)
+  check("frame: never italic", hl.italic ~= true)
 end
 
 -- a link a wrap splits is plain text: no underline, nothing to open
