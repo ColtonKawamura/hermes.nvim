@@ -866,17 +866,20 @@ function M.to_display(src, opts)
     return j
   end
 
-  -- A transcript turn heading ("## You" / "## Hermes", written by chat.lua) is
-  -- a hard boundary: a code fence left unclosed in one message — a damaged
-  -- closing fence, a selection containing ``` — must not swallow the next
-  -- turn's heading and answer (D21). opts.role_headers maps those exact lines
-  -- to true; next_turn[i] is the index of the first one at or after i, else
-  -- #src + 1.
+  -- A transcript turn heading is a hard boundary: a code fence left unclosed
+  -- in one message — a damaged closing fence, a selection containing ``` —
+  -- must not swallow the next turn's heading and answer (D21). chat.lua knows
+  -- which rows are its own headings and passes their 1-based source line
+  -- numbers as opts.turn_starts; matching the heading TEXT would also cut a
+  -- properly closed block that merely quotes a `## Hermes` line. next_turn[i]
+  -- is the first turn start at or after i, else #src + 1.
   local next_turn = {}
-  if opts.role_headers then
+  if opts.turn_starts then
+    local starts = {}
+    for _, ln in ipairs(opts.turn_starts) do starts[ln] = true end
     local nxt = #src + 1
     for k = #src, 1, -1 do
-      if opts.role_headers[src[k]] then nxt = k end
+      if starts[k] then nxt = k end
       next_turn[k] = nxt
     end
   end

@@ -85,7 +85,8 @@ syntax-highlighted by Neovim's own `syntax/` files for whatever language is
 requested and supported. A block that is still streaming is drawn unclosed.
 - A code block never crosses a transcript turn heading (`## You` / `## Hermes`):
   an unclosed or damaged fence in one message is closed at the next heading, so
-  it cannot swallow that turn's heading or answer (D21).
+  it cannot swallow that turn's heading or answer (D21). A heading line that
+  appears inside a properly closed block is content, not a boundary.
 - When a treesitter parser for that language is installed, its `highlights`
   query is used instead of the syntax file (D18): the captures are the same
   colours the editor draws in a real buffer. Inline code spans use the same

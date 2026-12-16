@@ -193,21 +193,21 @@ do
 end
 
 do
-  -- D21: a transcript turn heading ends an open fence, so one message's
-  -- broken fence cannot swallow the next turn's heading and answer.
-  local hdrs = { ["## You"] = true, ["## Hermes"] = true }
+  -- D21: a transcript turn start (a source row chat.lua records for its own
+  -- "## You"/"## Hermes" heading) ends an open fence, so one message's broken
+  -- fence cannot swallow the next turn's heading and answer.
   local d = display({
-    "## You",
-    "Context from `a.jl`:",
-    "```julia",
-    "x = 1",
-    "```A",            -- a damaged closing fence: not a close
-    "",
-    "What is x?",
-    "",
-    "## Hermes",
-    "The **answer** is `1`.",
-  }, { role_headers = hdrs })
+    "## You",                 -- 1  turn start
+    "Context from `a.jl`:",   -- 2
+    "```julia",               -- 3
+    "x = 1",                  -- 4
+    "```A",                   -- 5  a damaged closing fence: not a close
+    "",                       -- 6
+    "What is x?",             -- 7
+    "",                       -- 8
+    "## Hermes",              -- 9  turn start
+    "The **answer** is `1`.", -- 10
+  }, { turn_starts = { 1, 9 } })
   local text = joined(d)
   check("turn boundary: next turn's heading is out of the box",
     find_line(d, function(l) return l == "Hermes" end) ~= nil, text)
@@ -215,10 +215,35 @@ do
     text:find("The answer is 1.", 1, true) ~= nil and not text:find("**answer**", 1, true), text)
   check("turn boundary: the broken block still shows its own body",
     text:find("```A", 1, true) ~= nil, text)
-  -- without role_headers the scan is unchanged and the heading is swallowed
+  -- without turn_starts the scan is unchanged and the heading is swallowed
   local d0 = display({ "## You", "```julia", "x = 1", "```A", "", "## Hermes", "The **answer** is `1`." })
-  check("turn boundary: only role_headers makes the cut",
+  check("turn boundary: no turn_starts keeps the plain scan",
     joined(d0):find("**answer**", 1, true) ~= nil, joined(d0))
+  -- a closed block that quotes a heading line is content: only rows chat.lua
+  -- recorded are boundaries (review round 1, F1)
+  local q = display({
+    "## You",        -- 1 turn start
+    "```text",       -- 2
+    "## Hermes",     -- 3 the model wrote this inside a closed block
+    "line two",      -- 4
+    "```",           -- 5
+    "after.",        -- 6
+  }, { turn_starts = { 1 } })
+  local qt = joined(q)
+  check("turn boundary: a quoted heading line stays in a closed block",
+    find_line(q, function(l) return l == "Hermes" end) == nil
+      and qt:find("  ## Hermes", 1, true) ~= nil and qt:find("  line two", 1, true) ~= nil, qt)
+  check("turn boundary: the prose after the closed block is prose",
+    qt:find("after.", 1, true) ~= nil and not qt:find("  after.", 1, true), qt)
+  -- through render.paint, the entry point chat.lua calls, which forwards opts
+  local buf = vim.api.nvim_create_buf(false, true)
+  render.paint({
+    "## You", "```julia", "x = 1", "```A", "", "## Hermes", "The **answer** is `1`.",
+  }, buf, { width = 60, turn_starts = { 1, 6 } })
+  local ptxt = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+  check("turn boundary: render.paint forwards turn_starts",
+    ptxt:find("The answer is 1.", 1, true) ~= nil and not ptxt:find("**answer**", 1, true), ptxt)
+  vim.api.nvim_buf_delete(buf, { force = true })
 end
 
 do

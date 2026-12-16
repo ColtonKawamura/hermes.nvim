@@ -22,6 +22,7 @@ local S = {
   input_win = nil,
   code_win = nil,       -- the window to return to
   tool_rows = {},       -- toolCallId -> 0-based row of its status line
+  header_rows = {},     -- 1-based src rows of the "## You"/"## Hermes" headings
   line_links = {},      -- 1-based source row -> { path, line } for a tool line
   links = {},           -- last paint's display links: { row, s, e, path, line }
   current_block = nil,  -- "user" | "assistant"
@@ -88,11 +89,6 @@ local function append_text(text, stick)
   scroll_to_bottom(S.chat_win, stick)
 end
 
--- The transcript's turn headings. The renderer treats them as hard boundaries
--- (D21): a code fence left open in one message — a damaged closing fence, a
--- selection containing ``` — can never swallow the next turn's answer.
-local ROLE_HEADERS = { ["## You"] = true, ["## Hermes"] = true }
-
 --- Re-render the transcript (debounced: streaming fires many chunks).
 local function schedule_render(delay)
   if not S.render_timer then S.render_timer = uv.new_timer() else S.render_timer:stop() end
@@ -113,9 +109,13 @@ local function schedule_render(delay)
     if S.code_win and vim.api.nvim_win_is_valid(S.code_win) then
       lang = vim.bo[vim.api.nvim_win_get_buf(S.code_win)].filetype
     end
+    -- `turn_starts`: the rows of the headings this module wrote. The renderer
+    -- ends an open code fence at the next one (D21), so a broken fence in one
+    -- message cannot swallow the next turn — while a heading line the model
+    -- writes inside a closed block stays content.
     S.links = render.paint(src, S.chat_buf, {
       width = width, busy = S.busy, cwd = cwd, line_links = S.line_links,
-      lang = lang, inline_syntax = S.inline_syntax, role_headers = ROLE_HEADERS,
+      lang = lang, inline_syntax = S.inline_syntax, turn_starts = S.header_rows,
     })
     if stick then scroll_to_bottom(S.chat_win, true) end
   end))
@@ -207,7 +207,7 @@ local function ensure_buffers()
   -- the transcript is markdown held in a hidden buffer ...
   if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then
     -- a new transcript: rows from the previous one mean nothing here
-    S.tool_rows, S.line_links, S.links = {}, {}, {}
+    S.tool_rows, S.header_rows, S.line_links, S.links = {}, {}, {}, {}
     S.src_buf = vim.api.nvim_create_buf(false, true)
     vim.bo[S.src_buf].bufhidden = "hide"
     vim.bo[S.src_buf].swapfile = false
@@ -437,6 +437,7 @@ local function add_role_header(role)
   local last = vim.api.nvim_buf_get_lines(S.src_buf, count - 1, count, false)[1]
   if last ~= nil and last ~= "" then push("") end
   push("## " .. (ROLE[role] or role))
+  S.header_rows[#S.header_rows + 1] = vim.api.nvim_buf_line_count(S.src_buf)
   push("")
   S.current_block = role
 end
