@@ -2,6 +2,29 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D20 — Enter sends; Shift+Enter and Ctrl+J start a new line
+
+**Decision:** in the input box `<CR>` sends, and `<S-CR>` (Shift+Enter, which
+Ghostty and other kitty-protocol terminals send as CSI 13;2u, or as
+modifyOtherKeys `CSI 27;2;13~`) and `<C-j>` start a new line by feeding a bare
+`<CR>` with `feedkeys(…, "ni")` — no remap, so the send mapping is skipped and
+insert mode's own line split runs; "i" puts the split ahead of keys already
+queued. Ctrl+Enter (`<C-CR>`) is not mapped; Neovim's default already splits
+the line for it.
+**Why:** Colton, 2026-12-16 — "Currently, in the chat, I need to do
+control+enter to create a new line, I want that to be shift+enter." The old
+mapping fed `<C-v><CR>`, which inserts a literal CR byte (`^M`) inline rather
+than a new line: Shift+Enter never started a line, and only the unmapped
+`<C-CR>` did, by default (`chat.lua`, `tests/input_newline_spec.lua`).
+**Rejected:** wrapping the feed in `<C-v>` (the old code — a `^M` in the line);
+mapping `<C-CR>` as well (not asked, and a terminal without the kitty protocol
+cannot distinguish Ctrl+Enter from Enter anyway); binding
+`shift+enter=text:\n` in Ghostty instead (the terminal already reports
+Shift+Enter distinctly; the bug was in the plugin).
+**Cost / boundary:** a terminal that sends neither the kitty CSI u nor
+modifyOtherKeys encoding cannot tell Shift+Enter from Enter, so there `<C-j>`
+is the only newline key.
+
 ## D19 — Pipe tables are boxed and fitted to the pane, wrapping cells
 
 **Decision:** a GFM pipe table (a row with a pipe, then a separator row of the

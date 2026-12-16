@@ -871,14 +871,18 @@ function M.setup(cfg)
   })
 
   -- input
+  -- A newline without sending: a bare <CR> fed with "n" (no remap) runs insert
+  -- mode's own line split and skips the <CR> mapping above. Wrapping it in
+  -- <C-v> inserted a literal CR byte (^M) inline instead of starting a line.
+  -- "i" puts it in front of keys already queued (fast typing, a paste), or the
+  -- split would land after them.
+  local function newline()
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "ni", false)
+  end
   map(S.input_buf, "i", "<CR>", function() M.send() end, "Send")
   map(S.input_buf, "n", "<CR>", function() M.send() end, "Send")
-  map(S.input_buf, "i", "<S-CR>", function()
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-v><CR>", true, false, true), "n", false)
-  end, "Newline without sending")
-  map(S.input_buf, "i", "<C-j>", function()
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-v><CR>", true, false, true), "n", false)
-  end, "Newline without sending")
+  map(S.input_buf, "i", "<S-CR>", newline, "Newline without sending")
+  map(S.input_buf, "i", "<C-j>", newline, "Newline without sending")
   map(S.input_buf, { "i", "n" }, "<C-c>", function()
     vim.cmd("stopinsert")
     M.cancel()

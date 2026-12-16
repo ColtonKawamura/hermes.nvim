@@ -201,6 +201,17 @@ reason (`error.data.details`) and is shown, not swallowed.
     colourscheme, so `syntax.clear()` is called from `define_highlights`, and
     the renderer skips its call-site heuristic when `source == "ts"`.
 
+18. **A newline key feeds a bare `<CR>` with the no-remap flag, never
+    `<C-v><CR>`.** `<C-v><CR>` inserts a literal CR byte (`^M`) inline
+    instead of splitting the line, so the input's `<S-CR>` and `<C-j>` mappings
+    looked dead and the only key that started a line was the unmapped
+    `<C-CR>` (Ctrl+Enter), through insert mode's own default.
+    `feedkeys(<CR>, "ni")` skips the input's `<CR>` (send) mapping, runs the
+    line split Enter does, and puts the split in front of keys already queued
+    (fast typing, a paste). Headless Neovim cannot enter insert mode, so
+    `tests/input_newline_spec.lua` drives a real pane in a pty
+    (`tests/pty_input_keys.py`).
+
 ## Where the zero-dependency rule is enforced
 
 `lua/hermes/` is the whole surface. It may `require` only `hermes.*`, and may

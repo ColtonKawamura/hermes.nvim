@@ -27,6 +27,8 @@ is spawned.
 
 - A vertical split pinned to the right, full height, ~34% of the width.
 - Transcript on top, a 6-line input box pinned at the bottom.
+- In the input box `<CR>` sends the message; `<S-CR>` (Shift+Enter) and `<C-j>`
+  start a new line without sending it.
 - The cursor moves between input, transcript and the code window without
   leaving the keyboard: `<Tab>` cycles, `<Esc>` in the input returns to code.
   Leaving the input box ends insert mode, because the transcript's keys are
