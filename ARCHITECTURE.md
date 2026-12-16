@@ -212,6 +212,17 @@ reason (`error.data.details`) and is shown, not swallowed.
     `tests/input_newline_spec.lua` drives a real pane in a pty
     (`tests/pty_input_keys.py`).
 
+19. **A transcript turn heading is a hard boundary for a code fence.** The
+    renderer scans a fenced block only up to the next `## You` / `## Hermes`
+    line (`opts.role_headers`, built in `chat.lua`) and closes the block there
+    when no closing fence is found. Without the boundary a message whose
+    closing fence was damaged (` ```A ` after a stray character, 2026-12-16)
+    ran `find_fence_close` to the end of the transcript and drew the next
+    turn's heading and the whole answer as raw markdown inside one code box —
+    the nested-fence skip in `find_fence_close` made it pass over the
+    answer's own closing fences. `tests/render_spec.lua` ("turn boundary")
+    pins the behaviour.
+
 ## Where the zero-dependency rule is enforced
 
 `lua/hermes/` is the whole surface. It may `require` only `hermes.*`, and may

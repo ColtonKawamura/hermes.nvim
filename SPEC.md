@@ -83,6 +83,9 @@ horizontal rules, fenced code blocks. `:HermesSource` shows the raw markdown.
 Fenced blocks are drawn as a box with the language in the top border and are
 syntax-highlighted by Neovim's own `syntax/` files for whatever language is
 requested and supported. A block that is still streaming is drawn unclosed.
+- A code block never crosses a transcript turn heading (`## You` / `## Hermes`):
+  an unclosed or damaged fence in one message is closed at the next heading, so
+  it cannot swallow that turn's heading or answer (D21).
 - When a treesitter parser for that language is installed, its `highlights`
   query is used instead of the syntax file (D18): the captures are the same
   colours the editor draws in a real buffer. Inline code spans use the same

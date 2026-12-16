@@ -2,6 +2,32 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D21 — A transcript turn heading ends an open code fence
+
+**Decision:** `render.to_display` stops a fenced block at the next transcript
+turn heading: `chat.lua` passes `opts.role_headers = { ["## You"], ["## Hermes"] }`,
+`find_fence_close` is bounded by the next heading, and a block with no closing
+fence before it is drawn closed at that heading. The heading and the rest of
+the transcript render normally.
+**Why:** Colton, 2026-12-16 — "shift+enter works as intended but formatting got
+messed up": the message sent for that question (its text is in the nvim
+profile's `state.db`) closed its context block with `` ```A `` — one stray
+character after the fence. With no valid close, the open julia fence swallowed
+the `## Hermes` heading and the whole answer, which the pane showed as raw
+markdown inside a code box; `find_fence_close`'s nested-fence skip then walked
+past the answer's own ``` fences to the end of the transcript. The stray `A`
+itself could not be reproduced from Shift+Enter (real config, kitty protocol
+press and release, add_selection timings all clean).
+**Rejected:** sanitising user text at send time (changes what was actually
+said, and a damaged fence can come from the model too); making ` ```A ` a
+closing fence (inside a ` ```markdown ` wrapper a nested ` ```python ` line is
+an opener, so a fence line's meaning cannot be decided on its own);
+supporting only the last message (a heading is the transcript's own
+structure, already written by `chat.lua`).
+**Cost / boundary:** an answer that quotes an unclosed fence containing a line
+exactly `## You` or `## Hermes` would be split at that line (vanishingly
+rare); callers that do not pass `role_headers` keep the old scan.
+
 ## D20 — Enter sends; Shift+Enter and Ctrl+J start a new line
 
 **Decision:** in the input box `<CR>` sends, and `<S-CR>` (Shift+Enter, which

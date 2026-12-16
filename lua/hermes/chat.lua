@@ -88,6 +88,11 @@ local function append_text(text, stick)
   scroll_to_bottom(S.chat_win, stick)
 end
 
+-- The transcript's turn headings. The renderer treats them as hard boundaries
+-- (D21): a code fence left open in one message — a damaged closing fence, a
+-- selection containing ``` — can never swallow the next turn's answer.
+local ROLE_HEADERS = { ["## You"] = true, ["## Hermes"] = true }
+
 --- Re-render the transcript (debounced: streaming fires many chunks).
 local function schedule_render(delay)
   if not S.render_timer then S.render_timer = uv.new_timer() else S.render_timer:stop() end
@@ -110,7 +115,7 @@ local function schedule_render(delay)
     end
     S.links = render.paint(src, S.chat_buf, {
       width = width, busy = S.busy, cwd = cwd, line_links = S.line_links,
-      lang = lang, inline_syntax = S.inline_syntax,
+      lang = lang, inline_syntax = S.inline_syntax, role_headers = ROLE_HEADERS,
     })
     if stick then scroll_to_bottom(S.chat_win, true) end
   end))

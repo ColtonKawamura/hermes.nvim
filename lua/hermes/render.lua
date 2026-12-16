@@ -527,15 +527,17 @@ local function covered(by_row, row, s, e)
 end
 
 --- Find the fence that closes the block starting at `from`, skipping nested
---- ```lang blocks (models wrap whole answers in ```markdown).
-local function find_fence_close(lines, from)
+--- ```lang blocks (models wrap whole answers in ```markdown). `limit` is the
+--- last line the block may reach (a transcript turn heading is a hard stop).
+local function find_fence_close(lines, from, limit)
+  limit = limit or #lines
   local j = from
-  while j <= #lines do
+  while j <= limit do
     local l = lines[j]
     if l:match("^%s*```%s*$") then return j end
     if l:match("^%s*```%s*[%w_+.%-]+%s*$") then
       local k = j + 1
-      while k <= #lines and not lines[k]:match("^%s*```%s*$") do k = k + 1 end
+      while k <= limit and not lines[k]:match("^%s*```%s*$") do k = k + 1 end
       j = k + 1
     else
       j = j + 1
@@ -864,6 +866,21 @@ function M.to_display(src, opts)
     return j
   end
 
+  -- A transcript turn heading ("## You" / "## Hermes", written by chat.lua) is
+  -- a hard boundary: a code fence left unclosed in one message — a damaged
+  -- closing fence, a selection containing ``` — must not swallow the next
+  -- turn's heading and answer (D21). opts.role_headers maps those exact lines
+  -- to true; next_turn[i] is the index of the first one at or after i, else
+  -- #src + 1.
+  local next_turn = {}
+  if opts.role_headers then
+    local nxt = #src + 1
+    for k = #src, 1, -1 do
+      if opts.role_headers[src[k]] then nxt = k end
+      next_turn[k] = nxt
+    end
+  end
+
   local i = 1
   local blanks = 0
   while i <= #src do
@@ -874,13 +891,15 @@ function M.to_display(src, opts)
     ctx.lang = fenced_lang or file_lang
 
     if fence_lang then
-      local j = find_fence_close(src, i + 1)
+      -- the block cannot reach past the next turn heading
+      local limit = next_turn[i] and (next_turn[i] - 1) or #src
+      local j = find_fence_close(src, i + 1, limit)
       local closed = j ~= nil
       if fence_lang == "markdown" or fence_lang == "md" or fence_lang == "gfm" then
         -- unwrap: the wrapper line disappears, the body renders as markdown
         i = i + 1
       else
-        local body_last = closed and (j - 1) or #src
+        local body_last = closed and (j - 1) or limit
         local body = {}
         for k = i + 1, body_last do body[#body + 1] = src[k] end
         local label = fence_lang ~= "" and fence_lang or "code"
@@ -932,7 +951,7 @@ function M.to_display(src, opts)
         if inline_on and fence_lang ~= "" then
           fenced_lang = syntax.resolve(fence_lang)
         end
-        i = closed and (j + 1) or (#src + 1)
+        i = closed and (j + 1) or (limit + 1)
       end
 
     elseif line:match("^%s*%$%$") then

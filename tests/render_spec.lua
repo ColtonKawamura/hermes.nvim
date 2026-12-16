@@ -193,6 +193,35 @@ do
 end
 
 do
+  -- D21: a transcript turn heading ends an open fence, so one message's
+  -- broken fence cannot swallow the next turn's heading and answer.
+  local hdrs = { ["## You"] = true, ["## Hermes"] = true }
+  local d = display({
+    "## You",
+    "Context from `a.jl`:",
+    "```julia",
+    "x = 1",
+    "```A",            -- a damaged closing fence: not a close
+    "",
+    "What is x?",
+    "",
+    "## Hermes",
+    "The **answer** is `1`.",
+  }, { role_headers = hdrs })
+  local text = joined(d)
+  check("turn boundary: next turn's heading is out of the box",
+    find_line(d, function(l) return l == "Hermes" end) ~= nil, text)
+  check("turn boundary: next turn's markdown is rendered",
+    text:find("The answer is 1.", 1, true) ~= nil and not text:find("**answer**", 1, true), text)
+  check("turn boundary: the broken block still shows its own body",
+    text:find("```A", 1, true) ~= nil, text)
+  -- without role_headers the scan is unchanged and the heading is swallowed
+  local d0 = display({ "## You", "```julia", "x = 1", "```A", "", "## Hermes", "The **answer** is `1`." })
+  check("turn boundary: only role_headers makes the cut",
+    joined(d0):find("**answer**", 1, true) ~= nil, joined(d0))
+end
+
+do
   local d = display({ "hello" }, { busy = true })
   local text = joined(d)
   check("busy: thinking line shown", text:find("thinking…", 1, true) ~= nil)
