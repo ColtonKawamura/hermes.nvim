@@ -18,7 +18,11 @@ check("defaults: send_selection is <leader>cd in visual", vim.fn.maparg(" cd", "
 check("defaults: <leader>cA sends the selection too", vim.fn.maparg(" cA", "v") ~= "")
 check("defaults: cancel is <leader>cC in normal", vim.fn.maparg(" cC", "n") ~= "")
 check("defaults: model is <leader>cm", vim.fn.maparg(" cm", "n") ~= "")
+check("defaults: new_session is <leader>cn", vim.fn.maparg(" cn", "n") ~= "")
+check("defaults: sessions is <leader>cs", vim.fn.maparg(" cs", "n") ~= "")
 check("defaults: the old model key <leader>cM is free", vim.fn.maparg(" cM", "n") == "")
+check("defaults: :HermesNew exists", vim.fn.exists(":HermesNew") == 2)
+check("defaults: :HermesSessions exists", vim.fn.exists(":HermesSessions") == 2)
 check("defaults: :Hermes exists", vim.fn.exists(":Hermes") == 2)
 -- the default key really opens the pane (Colton's report: leader-cc stopped
 -- opening it). Headless draws nothing, but the windows and state exist.

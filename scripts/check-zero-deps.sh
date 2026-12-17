@@ -74,7 +74,7 @@ tmpbin=$(mktemp -t zero-deps.XXXXXX)
 cat > "$tmpbin" <<'LUA'
 local dir = vim.env.HERMES_PLUGIN_DIR
 package.path = dir .. "/lua/?.lua;" .. dir .. "/lua/?/init.lua"
-local mods = { "hermes", "hermes.acp", "hermes.chat", "hermes.project", "hermes.render", "hermes.syntax", "hermes.latex" }
+local mods = { "hermes", "hermes.acp", "hermes.chat", "hermes.picker", "hermes.project", "hermes.render", "hermes.syntax", "hermes.latex" }
 local bad = {}
 for _, m in ipairs(mods) do
   local ok, err = pcall(require, m)

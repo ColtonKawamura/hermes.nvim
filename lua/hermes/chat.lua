@@ -10,12 +10,14 @@ local M = {}
 local acp = require("hermes.acp")
 local render = require("hermes.render")
 local project = require("hermes.project")
+local picker = require("hermes.picker")
 
 local uv = vim.uv
 
 local S = {
   open = false,
   busy = false,
+  loading = false,      -- a loaded session's transcript is replaying
   chat_buf = nil,
   input_buf = nil,
   chat_win = nil,
@@ -122,6 +124,18 @@ local function schedule_render(delay)
 end
 
 M.schedule_render = schedule_render
+
+--- Drop what the transcript shows and start a fresh view for another session.
+--- The old conversation is not lost: the agent keeps every session and the
+--- session picker lists them again (D22).
+local function clear_transcript()
+  if S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf) then
+    vim.api.nvim_buf_set_lines(S.src_buf, 0, -1, false, {})
+  end
+  S.tool_rows, S.header_rows, S.line_links, S.links = {}, {}, {}, {}
+  S.current_block = nil
+  schedule_render(0)
+end
 
 --------------------------------------------------------------------------
 -- project context (VS Code's workspace folder)
@@ -477,8 +491,17 @@ end
 
 local function handle_update(u)
   local kind = u.sessionUpdate or ""
+  if kind == "user_message_chunk" then
+    -- session/load replays the user's own turns as these chunks; a live
+    -- session/prompt echoes the text locally in send(), so replay only.
+    local text = u.content and u.content.text or ""
+    if text ~= "" then
+      add_role_header("user")
+      append_text(text, at_bottom(S.chat_win))
+      schedule_render()
+    end
 
-  if kind == "agent_message_chunk" then
+  elseif kind == "agent_message_chunk" then
     local text = u.content and u.content.text or ""
     if text ~= "" then
       add_role_header("assistant")
@@ -551,7 +574,7 @@ end
 
 --- Send whatever is in the input box to the agent.
 function M.send()
-  if S.busy then
+  if S.busy or S.loading then
     vim.notify("hermes: still working — <C-c> in the chat to stop", vim.log.levels.WARN)
     return
   end
@@ -621,10 +644,138 @@ end
 function M.restart()
   acp.stop()
   S.busy = false
+  S.loading = false
   S.pinned = nil
   project.clear_cache()
   refresh_project()
   return S.project
+end
+
+--- Start a new chat session in the project the code window is in now.
+--- The agent process stays up: the previous session is kept by the agent and
+--- can be reopened from the session picker.
+function M.new_session()
+  if S.busy or S.loading then
+    vim.notify("hermes: still working — wait a moment before starting a new chat", vim.log.levels.WARN)
+    return
+  end
+  M.open()
+  S.project = project_now()
+  S.pinned = { root = S.project.root, name = S.project.name }
+  refresh_project()
+  clear_transcript()
+  acp.new_session(S.pinned.root, function()
+    with_model(function()
+      refresh_project()
+      schedule_render(0)
+    end)
+  end, function(msg)
+    push("")
+    push("**could not start a session:** " .. tostring(msg))
+    schedule_render(0)
+  end)
+end
+
+--- Reopen a stored session (ACP `session/list` -> `session/load`).
+--- Lists every project's sessions, newest first, walking the pages; the
+--- chosen session's replayed transcript streams into the pane.
+function M.choose_session()
+  if S.busy or S.loading then
+    vim.notify("hermes: still working — wait a moment before switching sessions", vim.log.levels.WARN)
+    return
+  end
+
+  local function load_choice(choice)
+    if not choice then return end
+    local sid = choice.sessionId
+    if type(sid) ~= "string" or sid == "" then return end
+    local cwd = (type(choice.cwd) == "string" and choice.cwd ~= "") and choice.cwd or vim.fn.getcwd()
+    local title = (type(choice.title) == "string" and choice.title ~= "") and choice.title or sid
+    local name = vim.fn.fnamemodify(cwd, ":t")
+    if name == "" then name = cwd end
+
+    local prev_pinned = S.pinned
+    M.open({ insert = false })
+    clear_transcript()
+    S.loading = true
+    S.pinned = { root = cwd, name = name }
+    refresh_project()
+    if S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
+      pcall(vim.api.nvim_set_current_win, S.chat_win)
+    end
+    acp.load_session(sid, cwd, function()
+      S.loading = false
+      S.current_block = nil
+      refresh_project()
+      schedule_render(0)
+    end, function(err)
+      S.loading = false
+      S.pinned = prev_pinned
+      refresh_project()
+      local message = type(err) == "table" and err.message or err
+      local detail = type(err) == "table" and type(err.data) == "table" and err.data.details or nil
+      push("")
+      push(("**could not open %s:** %s%s"):format(
+        title, tostring(message or "error"),
+        (detail and detail ~= "") and (" (" .. tostring(detail) .. ")") or ""))
+      schedule_render(0)
+    end)
+  end
+
+  local function show(sessions)
+    if #sessions == 0 then
+      vim.notify("hermes: the agent has no sessions yet", vim.log.levels.INFO)
+      return
+    end
+    local current = acp.session_id
+    picker.open(sessions, {
+      title = " Hermes sessions ",
+      format = function(s)
+        local mark = (s.sessionId == current) and "✓ " or "  "
+        local title = (type(s.title) == "string" and s.title ~= "") and s.title or "(untitled)"
+        local cwd = type(s.cwd) == "string" and project.display(s.cwd) or ""
+        local when = type(s.updatedAt) == "string" and s.updatedAt or ""
+        if #when >= 16 then when = when:sub(1, 10) .. " " .. when:sub(12, 16) end
+        return ("%s%s  %s  %s"):format(mark, title, cwd, when)
+      end,
+      on_choice = load_choice,
+    })
+  end
+
+  local function fetch(cursor, acc, pages)
+    local params = {}
+    if cursor then params.cursor = cursor end
+    acp.list_sessions(params, function(res, err)
+      if err then
+        vim.notify("hermes: could not list sessions: " .. tostring(err.message or err.code),
+          vim.log.levels.ERROR)
+        return
+      end
+      for _, s in ipairs((res and res.sessions) or {}) do acc[#acc + 1] = s end
+      local next_cursor = res and res.nextCursor
+      pages = pages + 1
+      if type(next_cursor) == "string" and next_cursor ~= "" and pages < 10 then
+        fetch(next_cursor, acc, pages)
+      else
+        show(acc)
+      end
+    end)
+  end
+
+  if acp.state == "stopped" or acp.state == "exited" then
+    -- session/list needs the agent running; start it in the project the code
+    -- window is in. No prompt is sent (like the model picker, D10).
+    S.project = project_now()
+    S.pinned = { root = S.project.root, name = S.project.name }
+    refresh_project()
+    acp.start({ cwd = S.pinned.root }, function()
+      fetch(nil, {}, 0)
+    end, function(msg)
+      vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
+    end)
+  else
+    fetch(nil, {}, 0)
+  end
 end
 
 --- Pick the model for this chat (ACP `session/set_model`).
@@ -815,6 +966,7 @@ function M.setup(cfg)
   acp.on_update(handle_update)
   acp.on_exit(function()
     S.pinned = nil
+    S.loading = false
     refresh_project()
     if S.busy then
       S.busy = false

@@ -24,7 +24,7 @@ local exit_sink = nil
 local log_ring = {}         -- stderr tail, for :HermesLog
 local out_buf = ""          -- partial stdout line
 
-M.state = "stopped"         -- stopped | starting | ready | session | exited
+M.state = "stopped"         -- stopped | starting | ready | loading | session | exited
 M.session_id = nil
 M.cwd = nil
 M.command = nil
@@ -135,8 +135,11 @@ local function dispatch(msg)
   -- Notification
   if msg.method and msg.id == nil then
     if msg.method == "session/update" then
-      local u = msg.params and msg.params.update
-      if u and update_sink then
+      local params = msg.params or {}
+      local u = params.update
+      -- The process can hold several sessions; an update belongs in the pane
+      -- only when it is for the session the pane is showing (D22).
+      if u and update_sink and (params.sessionId == nil or params.sessionId == M.session_id) then
         defer(function()
           local ok, err = pcall(update_sink, u)
           if not ok then remember("hermes.acp: update handler failed: " .. tostring(err)) end
@@ -211,7 +214,7 @@ function M.start(opts, on_ready, on_error)
       -- with the cwd of this chat instead of handing back a nil session.
       M.cwd = opts.cwd or M.cwd or vim.fn.getcwd()
       M.start_session(on_ready, on_error)
-    elseif on_ready then
+    elseif M.state == "session" and on_ready then
       on_ready(M.session_id)
     end
     return
@@ -293,6 +296,23 @@ function M.start(opts, on_ready, on_error)
   end)
 end
 
+--- Record the session a session/new or session/load reply opened.
+--- Both replies advertise the models the agent can run as
+--- { availableModels, currentModelId }; session/load carries no sessionId, so
+--- the id the client asked for is passed as `fallback_id`.
+local function apply_session(res, cwd, fallback_id)
+  M.session_id = (res and res.sessionId) or fallback_id
+  if cwd then M.cwd = cwd end
+  local m = res and res.models
+  if type(m) == "table" and type(m.availableModels) == "table" then
+    M.models = { available = m.availableModels, current = m.currentModelId }
+  else
+    M.models = nil
+  end
+  M.state = "session"
+  return M.session_id
+end
+
 --- Create the ACP session (called by start(); also used to reconnect).
 function M.start_session(on_ready, on_error)
   M.request("session/new", {
@@ -304,16 +324,86 @@ function M.start_session(on_ready, on_error)
       if on_error then on_error("session/new failed: " .. tostring(err.message)) end
       return
     end
-    M.session_id = res and res.sessionId
-    -- session/new advertises the models the agent can run: { availableModels, currentModelId }
-    local m = res and res.models
-    if type(m) == "table" and type(m.availableModels) == "table" then
-      M.models = { available = m.availableModels, current = m.currentModelId }
-    else
-      M.models = nil
-    end
-    M.state = "session"
+    apply_session(res)
     if on_ready then on_ready(M.session_id) end
+  end)
+end
+
+--- Start another session on the live agent process, pinned to `cwd`.
+--- The process can hold several sessions at once (ACP sessions are keyed by
+--- id), so the current session is not stopped; it stays in the agent's store
+--- and session/list finds it again. Starts the process first when it is not
+--- running.
+function M.new_session(cwd, on_ready, on_error)
+  cwd = cwd or M.cwd or vim.fn.getcwd()
+  if M.state == "stopped" or M.state == "exited" then
+    M.start({ cwd = cwd }, on_ready, on_error)
+    return
+  end
+  if M.state == "starting" or M.state == "loading" then
+    if on_error then on_error("the agent is busy; try again in a moment") end
+    return
+  end
+  M.request("session/new", {
+    cwd = cwd,
+    mcpServers = {},
+  }, function(res, err)
+    if err then
+      if on_error then on_error("session/new failed: " .. tostring(err.message)) end
+      return
+    end
+    apply_session(res, cwd)
+    if on_ready then on_ready(M.session_id) end
+  end)
+end
+
+--- List the sessions the agent has stored (ACP `session/list`).
+--- params may carry `cwd` (one project's sessions) and `cursor` (the
+--- nextCursor of the previous page).
+function M.list_sessions(params, cb)
+  -- vim.json encodes an empty Lua table as []; JSON-RPC params is an object.
+  if params == nil or next(params) == nil then params = vim.empty_dict() end
+  M.request("session/list", params, function(res, err)
+    if cb then cb(res, err) end
+  end)
+end
+
+--- Make a stored session the active one (ACP `session/load`).
+--- Per the ACP spec the agent streams the conversation back as session/update
+--- notifications BEFORE it replies, so the target id is made current (and
+--- state "loading") before the request goes out: the update filter lets the
+--- replay through. A failure restores whatever session was active before,
+--- unless the process itself exited meanwhile (its exit handler already reset
+--- the state).
+function M.load_session(session_id, cwd, on_ready, on_error)
+  local st = M.state
+  if st == "stopped" or st == "exited" then
+    if on_error then on_error({ message = "the agent is not running" }) end
+    return
+  end
+  if st == "starting" or st == "loading" then
+    if on_error then on_error({ message = "the agent is busy; try again in a moment" }) end
+    return
+  end
+  local prev_id, prev_cwd, prev_state, prev_models = M.session_id, M.cwd, M.state, M.models
+  cwd = cwd or prev_cwd or vim.fn.getcwd()
+  M.session_id = session_id
+  M.cwd = cwd
+  M.state = "loading"
+  M.request("session/load", {
+    sessionId = session_id,
+    cwd = cwd,
+    mcpServers = {},
+  }, function(res, err)
+    if err then
+      if M.state == "loading" then
+        M.session_id, M.cwd, M.state, M.models = prev_id, prev_cwd, prev_state, prev_models
+      end
+      if on_error then on_error(err) end
+      return
+    end
+    apply_session(res, cwd, session_id)
+    if on_ready then on_ready(session_id) end
   end)
 end
 

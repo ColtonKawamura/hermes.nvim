@@ -14,9 +14,11 @@
 --       send_selection = { "<leader>cd", "<leader>cA" },
 --       cancel = "<leader>cC",
 --       model = "<leader>cm",
+--       new_session = "<leader>cn",
+--       sessions = "<leader>cs",
 --       open_link = "<C-l>",           -- transcript: open the file link under the cursor
 --     },
---     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
+--     commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart :HermesNew :HermesSessions
 --     markers = nil,                   -- project markers; nil keeps the defaults
 --     inline_code_syntax = true,       -- colour inline code in the language being read
 --   })
@@ -31,6 +33,8 @@ local DEFAULTS = {
     send_selection = { "<leader>cd", "<leader>cA" },
     cancel = "<leader>cC",
     model = "<leader>cm",
+    new_session = "<leader>cn",
+    sessions = "<leader>cs",
     -- buffer-local on the transcript; not a global mapping
     open_link = "<C-l>",
   },
@@ -80,6 +84,8 @@ function M.setup(cfg)
   bind("v", cfg.keys.send_selection, function() chat.add_selection() end, "Hermes: send selection as context")
   bind("n", cfg.keys.cancel, function() chat.cancel() end, "Hermes: stop the agent")
   bind("n", cfg.keys.model, function() chat.choose_model() end, "Hermes: switch model")
+  bind("n", cfg.keys.new_session, function() chat.new_session() end, "Hermes: new chat session")
+  bind("n", cfg.keys.sessions, function() chat.choose_session() end, "Hermes: switch chat session")
 
   if cfg.commands == false then return end
 
@@ -127,6 +133,14 @@ function M.setup(cfg)
   vim.api.nvim_create_user_command("HermesModel", function()
     chat.choose_model()
   end, { desc = "Switch the model for this chat" })
+
+  vim.api.nvim_create_user_command("HermesNew", function()
+    chat.new_session()
+  end, { desc = "Start a new chat session in the current project" })
+
+  vim.api.nvim_create_user_command("HermesSessions", function()
+    chat.choose_session()
+  end, { desc = "Pick a past chat session to open" })
 
   vim.api.nvim_create_user_command("HermesRestart", function()
     local p = chat.restart()
