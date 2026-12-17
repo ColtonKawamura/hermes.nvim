@@ -49,7 +49,7 @@ must vary goes through `setup({ command, keys, commands, markers })`.
 
 | Keys | Owner |
 |---|---|
-| `<leader>cc` `<leader>cm` `<leader>cd` `<leader>cA` `<leader>cC` `<C-l>` | the pane's defaults; `setup()` lets the user change or unset any of them. `<C-l>` is the one buffer-local key: transcript only, normal and insert mode |
+| `<leader>cc` `<leader>cm` `<leader>cn` `<leader>cs` `<leader>cd` `<leader>cA` `<leader>cC` `<C-l>` | the pane's defaults; `setup()` lets the user change or unset any of them. `<C-l>` is the one buffer-local key: transcript only, normal and insert mode |
 
 The plugin must never take a mapping the user did not configure.
 

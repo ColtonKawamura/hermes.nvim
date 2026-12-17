@@ -2,6 +2,37 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D22 — Sessions: one process, one active session in the pane, a picker over session/list
+
+**Decision:** `setup().keys.new_session` (default `<leader>cn`; `:HermesNew`)
+starts a new session on the live agent process with the current project's cwd
+and clears the transcript, stopping nothing; `setup().keys.sessions` (default
+`<leader>cs`; `:HermesSessions`) fetches every page of `session/list`, shows
+them in a floating picker (`picker.lua`: title, project, time, active session
+ticked) and loads the pick with `session/load`, whose replayed
+`session/update` stream is rendered into the transcript. One process holds
+many sessions; the pane keeps one active session id and drops updates for any
+other session id. Loading reuses the session (no fork) and adopts the
+session's own current model; a new session re-applies the remembered pick.
+`false` leaves either key unbound.
+**Why:** Colton, 2026-12-16 — new sessions and session switching in the
+`<leader>cc` pane. Verified against plain `hermes acp` 1.0.4: `session/list`
+(50 per page, `nextCursor`, `cwd` filter, empty sessions omitted),
+`session/load` (streams 26 `session/update` notifications before its reply,
+and returns `models`/`modes`/`configOptions` with no `sessionId`), and several
+sessions alive in one process; the approved plan is on card T-gjze.
+**Rejected:** restarting the process per switch (would kill the other sessions
+and re-run initialize); forking on load (a fork is a new conversation, not
+"open my past chat"); keeping the session list in the plugin (loses
+cross-restart history and drifts from the agent's store); `vim.ui.select` for
+the picker (a command-line prompt is clunky for 50 titled rows); filtering the
+picker to the current project only (he works across projects and the project
+is shown on each row; `cwd` is there if that changes).
+**Cost / boundary:** a brand-new session is not listed until its first prompt
+(the server omits empty sessions); a failed `session/load` has already cleared
+the transcript and shows the error in it (the old session is still listed);
+each session's agent state stays in memory for the life of the process.
+
 ## D21 — A transcript turn heading ends an open code fence
 
 **Decision:** `render.to_display` stops a fenced block at the next transcript

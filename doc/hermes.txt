@@ -9,8 +9,9 @@ CONTENTS                                                    *hermes-contents*
   4. Commands ......................................... |hermes-commands|
   5. The project the chat is in ......................... |hermes-project|
   6. Switching models ................................... |hermes-models|
-  7. Zero dependencies ..................................... |hermes-zero|
-  8. Troubleshooting ................................ |hermes-troubleshoot|
+  7. Sessions ......................................... |hermes-sessions|
+  8. Zero dependencies ..................................... |hermes-zero|
+  9. Troubleshooting ................................ |hermes-troubleshoot|
 
 ==============================================================================
 1. REQUIREMENTS                                         *hermes-requirements*
@@ -30,9 +31,11 @@ CONTENTS                                                    *hermes-contents*
       send_selection = { "<leader>cd", "<leader>cA" },
       cancel = "<leader>cC",
       model = "<leader>cm",
+      new_session = "<leader>cn",    -- start a new chat session
+      sessions = "<leader>cs",       -- pick a stored session to open
       open_link = "<C-l>",           -- transcript: open the file link
     },
-    commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart
+    commands = true,                 -- :Hermes :HermesSource :HermesLog :HermesRestart :HermesNew :HermesSessions
     markers = nil,                   -- project markers; nil keeps the defaults
     inline_code_syntax = true,       -- colour inline code in the language read
   })
@@ -89,6 +92,12 @@ wrong.
                                                 *hermes-<leader>cm*
 `<leader>cm`      Pick the model for this chat.
 
+                                                *hermes-<leader>cn*
+`<leader>cn`      Start a new chat session in the project of the current file.
+
+                                                *hermes-<leader>cs*
+`<leader>cs`      Pick a stored session to open (its transcript is replayed).
+
 Inside the pane:
 
   `<CR>`        send the input
@@ -113,6 +122,8 @@ normal Ctrl-L behaviour. URLs are not opened.
 :HermesSource          Show the markdown behind the rendered transcript.
 :HermesLog             The agent's stderr, for when something goes wrong.
 :HermesModel           Pick the model for this chat.
+:HermesNew             Start a new chat session in the current project.
+:HermesSessions        Pick a stored session to open.
 :HermesRestart         Stop the agent; the next message starts a new chat in
                        the project of the current file.
 
@@ -145,7 +156,31 @@ in a picker (the current one is ticked) and sends `session/set_model`.
   agent's reason (an unreachable provider, a model no provider serves).
 
 ==============================================================================
-7. ZERO DEPENDENCIES                                           *hermes-zero*
+7. SESSIONS                                                   *hermes-sessions*
+
+The agent keeps every conversation it has had. Two keys work that store from
+the pane:
+
+`<leader>cn` (`:HermesNew`) starts a new session in the project of the file in
+the code window. The agent process stays up and the previous session is kept;
+it can be reopened from the picker. A new session re-applies the model you
+picked earlier in this Neovim session.
+
+`<leader>cs` (`:HermesSessions`) lists the agent's sessions — every project's,
+newest first — in a floating window: title, project, time, with the active
+session ticked. `<CR>` opens the one under the cursor and replays its
+transcript into the pane; `q` or `<Esc>` closes the list without changing
+anything; `j`/`k` (and the arrow keys, C-n, C-p) move.
+
+- Opening a session makes it the chat's session: the pane pins to that
+  session's project and shows its current model.
+- A session with no messages yet does not appear in the list until its first
+  prompt.
+- Both actions are refused while the agent is answering.
+- Both keys come from |hermes-setup|; `false` leaves them unbound.
+
+==============================================================================
+8. ZERO DEPENDENCIES                                           *hermes-zero*
 
 `lua/hermes/` may `require` only its own modules, may use only Neovim's own
 runtime (`vim.*`, `vim.uv`, `vim.json`, the bundled `syntax/` files and
@@ -155,7 +190,7 @@ extmarks), and may spawn exactly one process: the configured agent command.
 headless specs.
 
 ==============================================================================
-8. TROUBLESHOOTING                                     *hermes-troubleshoot*
+9. TROUBLESHOOTING                                     *hermes-troubleshoot*
 
 "Nope, it does not start"     |:HermesLog| shows the agent's stderr, and the
                              transcript shows the error.

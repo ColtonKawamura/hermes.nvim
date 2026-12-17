@@ -7,10 +7,11 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 
 | File | Owns |
 |---|---|
-| `init.lua` | `setup()`, keymaps, user commands (`:Hermes`, `:HermesSource`, `:HermesLog`, `:HermesRestart`) |
+| `init.lua` | `setup()`, keymaps, user commands (`:Hermes`, `:HermesSource`, `:HermesLog`, `:HermesRestart`, `:HermesNew`, `:HermesSessions`) |
 | `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
+| `picker.lua` | a floating list window (the session picker): pure Neovim primitives, returns the chosen item |
 | `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math, pipe tables); the pane's highlight groups, two of them computed from the scheme |
 | `syntax.lua` | code highlighting: a treesitter parser when one is installed (string parser + `highlights` query), else Neovim's bundled `syntax/` files via `synID()` |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
@@ -85,6 +86,36 @@ the next session starts — a switch survives `:HermesRestart`.
 The agent refuses a switch mid-turn (it would strand the running turn), so the
 picker refuses first while `state.busy`. A failed switch carries the agent's
 reason (`error.data.details`) and is shown, not swallowed.
+
+## Sessions
+
+The agent process can hold several sessions at once (verified against
+`hermes acp` 1.0.4: two `session/new` calls, then `session/load` of each, all
+on one process). `acp.lua` still tracks one **active** session
+(`M.session_id`, `M.state` = `stopped | starting | ready | loading | session |
+exited`) because the pane shows one transcript; the others live in the agent's
+store and come back through `session/list`.
+
+- `acp.new_session(cwd, …)` sends `session/new` on the live process and makes
+  that the active session; `chat.new_session()` clears the transcript, pins
+  the project the code window is in now and re-applies the remembered model.
+- `acp.list_sessions(params, …)` wraps `session/list` (`cursor`, `cwd`);
+  `chat.choose_session()` follows `nextCursor` for every page (cap 10) and
+  opens `picker.lua` (a floating list: `✓` on the active session, title,
+  project, time). Starting from a stopped agent runs `acp.start` first — no
+  prompt is sent.
+- `acp.load_session(id, cwd, …)` sends `session/load`; the server streams the
+  conversation back as `session/update` notifications BEFORE its reply
+  (`user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`,
+  `tool_call`, `tool_call_update`). `M.session_id` is switched to the target
+  and `M.state` set to `loading` before the request goes out so the filter
+  lets the replay through; a failure restores the previous id and state unless
+  the process exited meanwhile. The reply carries `models` / `modes` /
+  `configOptions` but no `sessionId`. `chat.handle_update` renders
+  `user_message_chunk` as a `## You` turn (replay-only: a live prompt echoes
+  the user's text locally in `send()`).
+- Empty sessions (no messages) are omitted by `session/list`; a brand-new
+  session appears in the picker after its first prompt.
 
 ## Invariants (each one is a bug that already happened once)
 
@@ -225,6 +256,18 @@ reason (`error.data.details`) and is shown, not swallowed.
     `## You` / `## Hermes` text also cut a properly closed block that quotes
     one (review round 1, F1). `tests/render_spec.lua` ("turn boundary") pins
     the behaviour.
+
+20. **A `session/update` belongs to the active session only.** The process can
+    hold several sessions, so `acp.dispatch` drops any notification whose
+    `params.sessionId` is not `M.session_id`; without the filter the previous
+    session's late chunks would land in another session's transcript.
+
+21. **`session/load` replays before it replies.** The server sends every
+    `session/update` before the load reply, so the transcript is cleared and
+    `M.session_id` switched before the request goes out — not in the reply
+    callback. A failed load restores the previous id and state only while
+    `M.state` is still `loading`; if it turned `exited` the exit handler has
+    already reset everything.
 
 ## Where the zero-dependency rule is enforced
 

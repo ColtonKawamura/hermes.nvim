@@ -178,3 +178,18 @@ may start the agent to read the model list; nothing is sent to the model.)
   Neovim's default: redraw, clear hlsearch).
 - Only an openable reference is drawn underlined; a target that does not
   resolve stays plain text.
+
+## R14 — Sessions
+
+- `setup().keys.new_session` (default `<leader>cn`; `:HermesNew`) starts a fresh
+  session in the project of the file in the code window without stopping the
+  agent process; the previous session stays stored by the agent.
+- `setup().keys.sessions` (default `<leader>cs`; `:HermesSessions`) opens a
+  picker of the agent's stored sessions — every page of `session/list`, newest
+  first: title, project, time, the active one ticked — and loads the chosen
+  one with `session/load`; the replayed conversation is rendered into the
+  transcript, and the chat pins to that session's project and current model.
+- Both keys come from `setup()`; `false` leaves them unbound. Both are refused
+  while a turn is running.
+- A new session re-applies the model the user picked earlier in this Neovim
+  session (R12).
