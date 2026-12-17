@@ -15,6 +15,10 @@ Env:
   FAKE_ACP_TOOL=1     a prompt emits a tool call with a declared location
   FAKE_ACP_STALE=1    a prompt also emits a chunk for a session id that is not
                       the active one (a client that does not filter shows it)
+  FAKE_ACP_ECHO=1     a prompt also emits a user_message_chunk for the active
+                      session (an agent that echoes the user's turn back)
+  FAKE_ACP_FAIL_NEW_FILE  flag file path: while it exists the next session/new
+                      answers with an error and the file is removed
 """
 import json
 import os
@@ -81,16 +85,26 @@ for raw in sys.stdin:
               "result": {"protocolVersion": 1, "agentCapabilities": {}}})
 
     elif method == "session/new":
-        # one line per session/new, so a test can count sessions
-        session_count += 1
-        current_session_id = "test-session" if session_count == 1 else "test-session-%d" % session_count
-        with open(record_path, "a") as fh:
-            fh.write(json.dumps(msg.get("params", {})) + "\n")
-        record_call("session/new", msg.get("params", {}))
-        send({"jsonrpc": "2.0", "id": mid, "result": {
-            "sessionId": current_session_id,
-            "models": models(),
-        }})
+        fail_file = os.environ.get("FAKE_ACP_FAIL_NEW_FILE")
+        if fail_file and os.path.exists(fail_file):
+            try:
+                os.remove(fail_file)
+            except OSError:
+                pass
+            record_call("session/new", msg.get("params", {}))
+            send({"jsonrpc": "2.0", "id": mid,
+                  "error": {"code": -32000, "message": "session/new failed: boom"}})
+        else:
+            # one line per session/new, so a test can count sessions
+            session_count += 1
+            current_session_id = "test-session" if session_count == 1 else "test-session-%d" % session_count
+            with open(record_path, "a") as fh:
+                fh.write(json.dumps(msg.get("params", {})) + "\n")
+            record_call("session/new", msg.get("params", {}))
+            send({"jsonrpc": "2.0", "id": mid, "result": {
+                "sessionId": current_session_id,
+                "models": models(),
+            }})
 
     elif method == "session/list":
         params = msg.get("params") or {}
@@ -150,6 +164,12 @@ for raw in sys.stdin:
             # an update for a session this pane is not showing: must be ignored
             update("stale-session", {"sessionUpdate": "agent_message_chunk",
                                      "content": {"type": "text", "text": "STALE "}})
+        if os.environ.get("FAKE_ACP_ECHO") == "1":
+            # an agent that echoes the user's turn back as a user_message_chunk
+            prompt = (msg.get("params") or {}).get("prompt") or []
+            echo = "".join(p.get("text", "") for p in prompt if isinstance(p, dict))
+            update(sid, {"sessionUpdate": "user_message_chunk",
+                         "content": {"type": "text", "text": echo}})
         if os.environ.get("FAKE_ACP_TOOL") == "1":
             # one tool call with a declared location, then its completion
             update(sid, {"sessionUpdate": "tool_call", "toolCallId": "tc1",

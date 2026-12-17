@@ -4,7 +4,9 @@
 -- picker walks every page of session/list, a choice sends session/load and
 -- the replayed updates (user + assistant + tool call) land in the transcript;
 -- new_session starts another session on the same live process; updates for a
--- session the pane is not showing are dropped; a failed load shows the error.
+-- session the pane is not showing are dropped; a failed load shows the error;
+-- the picker chooses the row under the cursor after native motions; a failed
+-- session/new restores the transcript.
 
 local root = vim.env.HERMES_PLUGIN_DIR or vim.fn.getcwd()
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
@@ -42,6 +44,7 @@ local sessions_file = tmp .. "/sessions.jsonl"
 local switches_file = tmp .. "/switches.jsonl"
 local calls_file = tmp .. "/calls.jsonl"
 local list_file = tmp .. "/stored.json"
+local fail_new_file = tmp .. "/fail_new"
 
 -- Stored sessions live under $HOME so the picker shows short `~/...` paths and
 -- a row keeps title, project and time inside the frame.
@@ -67,6 +70,8 @@ write_stored(stored)
 
 vim.env.FAKE_ACP_LIST_FILE = list_file
 vim.env.FAKE_ACP_STALE = "1"
+vim.env.FAKE_ACP_ECHO = "1"
+vim.env.FAKE_ACP_FAIL_NEW_FILE = fail_new_file
 
 local chat = require("hermes.chat")
 local acp = require("hermes.acp")
@@ -104,8 +109,26 @@ local function src_text()
   return table.concat(src_lines(), "\n")
 end
 
+local function count_sub(text, sub)
+  local n, pos = 0, 1
+  while true do
+    local i = text:find(sub, pos, true)
+    if not i then break end
+    n = n + 1
+    pos = i + #sub
+  end
+  return n
+end
+
 local function press(keys)
   vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "x", false)
+end
+
+-- The local wall time of a UTC instant, computed independently of chat.lua.
+local function local_of_utc(y, mo, d, h, mi)
+  local wall = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = 0 })
+  local instant = wall - (os.time(os.date("!*t", wall)) - wall)
+  return os.date("%Y-%m-%d %H:%M", instant)
 end
 
 -- 1. choose_session from a stopped agent: starts it, pages through the list,
@@ -124,8 +147,8 @@ local plines = vim.api.nvim_buf_get_lines(pbuf, 0, -1, false)
 check("picker: lists all 55 sessions", #plines == 55, #plines)
 check("picker: first row is the newest session",
   plines[1] ~= nil and plines[1]:find("Stored session 01", 1, true) ~= nil, plines[1])
-check("picker: row carries the time",
-  plines[1] ~= nil and plines[1]:find("2026-12-16 12:00", 1, true) ~= nil, plines[1])
+check("picker: row carries local time",
+  plines[1] ~= nil and plines[1]:find(local_of_utc(2026, 12, 16, 12, 0), 1, true) ~= nil, plines[1])
 check("picker: row carries the project",
   plines[1] ~= nil and plines[1]:find(dispA, 1, true) ~= nil, plines[1])
 
@@ -155,10 +178,15 @@ check("replay: model came from the load reply",
   acp.models ~= nil and acp.models.current == "test:alpha", acp.models and acp.models.current)
 
 -- 2. new_session: a fresh session on the same process, pinned to the code
---    window's project, with the remembered model re-applied.
+--    window's project, with the remembered model re-applied. While the
+--    session/new is in flight the picker is refused (same-frame call).
 chat.state.model_id = "test:beta"
 local sessions_before = #calls_of("session/new")
 chat.new_session()
+local lists_before = #calls_of("session/list")
+chat.choose_session()
+check("new: the picker is refused while session/new is in flight", not picker.is_open())
+check("new: no session/list sent while session/new is in flight", #calls_of("session/list") == lists_before)
 vim.wait(10000, function()
   return acp.state == "session" and acp.session_id ~= "stored-01"
     and acp.models ~= nil and acp.models.current == "test:beta"
@@ -175,7 +203,8 @@ check("new: remembered model re-applied to the new session",
   vim.inspect(switches))
 chat.state.model_id = nil
 
--- 3. a prompt: a stale-session update is ignored, the active one renders.
+-- 3. a prompt: a stale-session update is ignored, the active one renders, and
+--    an echoed user_message_chunk does not duplicate the user's turn.
 vim.api.nvim_buf_set_lines(chat.state.input_buf, 0, -1, false, { "hello" })
 chat.send()
 vim.wait(10000, function()
@@ -183,6 +212,8 @@ vim.wait(10000, function()
 end, 20)
 check("updates: the active session's answer rendered", src_text():match("ok%s*$") ~= nil, src_text())
 check("updates: an update for another session was dropped", src_text():find("STALE", 1, true) == nil, src_text())
+check("updates: an echoed user chunk was not rendered on a live turn",
+  count_sub(src_text(), "## You") == 1 and count_sub(src_text(), "hello") == 1, src_text())
 
 -- 4. busy refuses both actions without contacting the agent.
 local before_busy = #calls()
@@ -206,10 +237,14 @@ check("error: the previous session is still active", acp.session_id == new_sid a
 check("error: the pin was restored", chat.state.pinned ~= nil and chat.state.pinned.root == projA,
   chat.state.pinned and chat.state.pinned.root)
 
--- 6. moving and cancelling the picker changes nothing.
+-- 6. picker motions: cursor moves with j/k and native G/gg; q cancels.
 write_stored(stored)
 chat.choose_session()
 vim.wait(10000, function() return picker.is_open() end, 20)
+press("G")
+check("move: G moves to the last row", vim.api.nvim_win_get_cursor(0)[1] == 55, vim.api.nvim_win_get_cursor(0)[1])
+press("gg")
+check("move: gg moves to the first row", vim.api.nvim_win_get_cursor(0)[1] == 1, vim.api.nvim_win_get_cursor(0)[1])
 press("jj")
 check("move: j moves the cursor down", vim.api.nvim_win_get_cursor(0)[1] == 3, vim.api.nvim_win_get_cursor(0)[1])
 press("k")
@@ -218,6 +253,21 @@ press("q")
 vim.wait(100)
 check("cancel: the picker closed", not picker.is_open())
 check("cancel: the session stays", acp.session_id == new_sid and acp.state == "session", tostring(acp.session_id))
+
+-- 6b. <CR> opens the row under the cursor even after a native motion (G).
+chat.choose_session()
+vim.wait(10000, function() return picker.is_open() end, 20)
+press("G")
+press("<CR>")
+vim.wait(10000, function() return acp.session_id == "stored-55" and not chat.state.loading end, 20)
+local loads_now = calls_of("session/load")
+check("pick: G then <CR> loads the last row",
+  loads_now[#loads_now] ~= nil and loads_now[#loads_now].sessionId == "stored-55",
+  loads_now[#loads_now] and tostring(loads_now[#loads_now].sessionId))
+check("pick: the pin follows the last row's project",
+  chat.state.pinned ~= nil and chat.state.pinned.root == shortB, chat.state.pinned and chat.state.pinned.root)
+check("pick: the last row's replay is shown",
+  src_text():find("Answer from history for stored-55", 1, true) ~= nil, src_text())
 
 -- 7. a row too long for the picker is cut with an ellipsis inside the frame.
 picker.open({ { label = string.rep("x", 200) } }, {
@@ -232,6 +282,38 @@ check("picker: a long row is fitted to the window",
   vim.fn.strdisplaywidth(plong) .. "/" .. plw)
 press("<Esc>")
 check("picker: Esc cancels", not picker.is_open())
+
+-- 8. a failed session/new restores the transcript and the pin.
+vim.fn.writefile({ "fail" }, fail_new_file)
+local before_text = src_text()
+local before_pin = chat.state.pinned and chat.state.pinned.root
+chat.new_session()
+vim.wait(10000, function()
+  return not chat.state.loading and src_text():find("could not start a session", 1, true) ~= nil
+end, 20)
+check("new-fail: the previous transcript is restored",
+  src_text():find("Answer from history for stored-55", 1, true) ~= nil, src_text())
+check("new-fail: the previous transcript comes first", src_text():sub(1, #before_text) == before_text)
+check("new-fail: the pin is restored", chat.state.pinned ~= nil and chat.state.pinned.root == before_pin,
+  chat.state.pinned and chat.state.pinned.root)
+check("new-fail: the previous session is still active",
+  acp.session_id == "stored-55" and acp.state == "session", tostring(acp.session_id) .. " " .. tostring(acp.state))
+
+-- 9. the acp layer refuses overlapping session operations.
+local load_err = nil
+acp.new_session(projA, function() end, function() end)
+acp.load_session("stored-01", shortA, function() end, function(e) load_err = e end)
+check("guard: a load is refused while session/new is in flight",
+  load_err ~= nil and tostring(load_err.message):find("busy", 1, true) ~= nil, load_err and load_err.message)
+vim.wait(10000, function()
+  return not chat.state.loading and acp.state == "session" and acp.session_id ~= "stored-55"
+end, 20)
+local start_err = nil
+acp.load_session("stored-01", shortA, function() end, function() end)
+acp.start({ cwd = projA }, function() end, function(m) start_err = m end)
+check("guard: start is refused while a load is replaying",
+  start_err ~= nil and tostring(start_err):find("busy", 1, true) ~= nil, start_err)
+vim.wait(10000, function() return acp.state == "session" and acp.session_id == "stored-01" end, 20)
 
 acp.stop()
 finish()

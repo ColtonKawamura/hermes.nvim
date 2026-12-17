@@ -23,6 +23,7 @@ local update_sink = nil
 local exit_sink = nil
 local log_ring = {}         -- stderr tail, for :HermesLog
 local out_buf = ""          -- partial stdout line
+local new_pending = false   -- a session/new request is in flight
 
 M.state = "stopped"         -- stopped | starting | ready | loading | session | exited
 M.session_id = nil
@@ -214,8 +215,11 @@ function M.start(opts, on_ready, on_error)
       -- with the cwd of this chat instead of handing back a nil session.
       M.cwd = opts.cwd or M.cwd or vim.fn.getcwd()
       M.start_session(on_ready, on_error)
-    elseif M.state == "session" and on_ready then
-      on_ready(M.session_id)
+    elseif M.state == "session" then
+      if on_ready then on_ready(M.session_id) end
+    elseif on_error then
+      -- starting or replaying a loaded session: not a usable session yet
+      on_error("the agent is busy; try again in a moment")
     end
     return
   end
@@ -246,6 +250,7 @@ function M.start(opts, on_ready, on_error)
     M.state = "exited"
     M.session_id = nil
     M.models = nil
+    new_pending = false
     for id, cb in pairs(pending) do
       pending[id] = nil
       pcall(cb, nil, { code = -32000, message = "agent exited (code " .. tostring(code) .. ")" })
@@ -340,14 +345,16 @@ function M.new_session(cwd, on_ready, on_error)
     M.start({ cwd = cwd }, on_ready, on_error)
     return
   end
-  if M.state == "starting" or M.state == "loading" then
+  if new_pending or M.state == "starting" or M.state == "loading" then
     if on_error then on_error("the agent is busy; try again in a moment") end
     return
   end
+  new_pending = true
   M.request("session/new", {
     cwd = cwd,
     mcpServers = {},
   }, function(res, err)
+    new_pending = false
     if err then
       if on_error then on_error("session/new failed: " .. tostring(err.message)) end
       return
@@ -381,7 +388,7 @@ function M.load_session(session_id, cwd, on_ready, on_error)
     if on_error then on_error({ message = "the agent is not running" }) end
     return
   end
-  if st == "starting" or st == "loading" then
+  if new_pending or st == "starting" or st == "loading" then
     if on_error then on_error({ message = "the agent is busy; try again in a moment" }) end
     return
   end
@@ -436,6 +443,7 @@ function M.stop()
   -- early for a replaced process, so nothing would ever answer them: drop them
   -- instead of holding a dead closure per restart.
   pending = {}
+  new_pending = false
   M.state = "stopped"
   M.session_id = nil
   M.models = nil

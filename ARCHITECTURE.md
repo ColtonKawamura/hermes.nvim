@@ -100,10 +100,10 @@ store and come back through `session/list`.
   that the active session; `chat.new_session()` clears the transcript, pins
   the project the code window is in now and re-applies the remembered model.
 - `acp.list_sessions(params, …)` wraps `session/list` (`cursor`, `cwd`);
-  `chat.choose_session()` follows `nextCursor` for every page (cap 10) and
-  opens `picker.lua` (a floating list: `✓` on the active session, title,
-  project, time). Starting from a stopped agent runs `acp.start` first — no
-  prompt is sent.
+  `chat.choose_session()` follows `nextCursor` for every page (a cursor seen
+  before stops the walk) and opens `picker.lua` (a floating list: `✓` on the
+  active session, title, project, local time). Starting from a stopped agent
+  runs `acp.start` first — no prompt is sent.
 - `acp.load_session(id, cwd, …)` sends `session/load`; the server streams the
   conversation back as `session/update` notifications BEFORE its reply
   (`user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`,
@@ -112,8 +112,13 @@ store and come back through `session/list`.
   lets the replay through; a failure restores the previous id and state unless
   the process exited meanwhile. The reply carries `models` / `modes` /
   `configOptions` but no `sessionId`. `chat.handle_update` renders
-  `user_message_chunk` as a `## You` turn (replay-only: a live prompt echoes
-  the user's text locally in `send()`).
+  `user_message_chunk` as a `## You` turn only while a load is replaying
+  (`S.loading`): a live prompt echoes the user's text locally in `send()`, so
+  a chunk echoed on a live turn is ignored rather than shown twice.
+- One session/new or load is in flight at a time: `acp.lua` keeps
+  `new_pending` and `M.state` = `loading` so `load_session`, `new_session` and
+  `start` refuse a second operation while it is out (`chat.new_session` also
+  holds `S.loading` until its reply, so the picker refuses too).
 - Empty sessions (no messages) are omitted by `session/list`; a brand-new
   session appears in the picker after its first prompt.
 
@@ -259,8 +264,9 @@ store and come back through `session/list`.
 
 20. **A `session/update` belongs to the active session only.** The process can
     hold several sessions, so `acp.dispatch` drops any notification whose
-    `params.sessionId` is not `M.session_id`; without the filter the previous
-    session's late chunks would land in another session's transcript.
+    `params.sessionId` is present and is not `M.session_id` (one without a
+    sessionId is let through); without the filter the previous session's late
+    chunks would land in another session's transcript.
 
 21. **`session/load` replays before it replies.** The server sends every
     `session/update` before the load reply, so the transcript is cleared and

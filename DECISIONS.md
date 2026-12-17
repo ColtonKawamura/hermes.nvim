@@ -10,9 +10,15 @@ and clears the transcript, stopping nothing; `setup().keys.sessions` (default
 `<leader>cs`; `:HermesSessions`) fetches every page of `session/list`, shows
 them in a floating picker (`picker.lua`: title, project, time, active session
 ticked) and loads the pick with `session/load`, whose replayed
-`session/update` stream is rendered into the transcript. One process holds
+`session/update` stream is rendered into the transcript (including the
+replayed `user_message_chunk` turns, rendered only while the load's
+`S.loading` is set — hermes-agent 1.0.4 builds those chunks only on the
+load/replay path, and the gate means an agent that also echoed them on a live
+prompt could not double the turn). One process holds
 many sessions; the pane keeps one active session id and drops updates for any
-other session id. Loading reuses the session (no fork) and adopts the
+other session id; only one session/new or session/load is in flight at a time.
+The list shows local times and walks every page (`nextCursor` until empty).
+Loading reuses the session (no fork) and adopts the
 session's own current model; a new session re-applies the remembered pick.
 `false` leaves either key unbound.
 **Why:** Colton, 2026-12-16 — new sessions and session switching in the

@@ -4,7 +4,7 @@
 
 local M = {}
 
-local state = nil -- { win, buf, items, index, on_choice }
+local state = nil -- { win, buf, items, on_choice }
 
 local function close()
   local s = state
@@ -21,14 +21,16 @@ local function finish(item)
   if cb then cb(item) end
 end
 
+--- The cursor row is the selection: every motion (mapped or native: j/k, G,
+--- gg, a mouse click) moves the cursor, so <CR> reads it back instead of
+--- keeping a second index that native motions would not update.
 local function move(delta)
   local s = state
   if not s or #s.items == 0 then return end
-  local idx = math.max(1, math.min(#s.items, s.index + delta))
-  s.index = idx
-  if s.win and vim.api.nvim_win_is_valid(s.win) then
-    pcall(vim.api.nvim_win_set_cursor, s.win, { idx, 0 })
-  end
+  if not (s.win and vim.api.nvim_win_is_valid(s.win)) then return end
+  local cur = vim.api.nvim_win_get_cursor(s.win)[1]
+  local idx = math.max(1, math.min(#s.items, cur + delta))
+  pcall(vim.api.nvim_win_set_cursor, s.win, { idx, 0 })
 end
 
 --- Cut a row down to `maxw` display cells, ending in an ellipsis.
@@ -94,7 +96,16 @@ function M.open(items, opts)
   vim.wo[win].cursorline = true
   vim.wo[win].wrap = false
 
-  state = { win = win, buf = buf, items = items, index = 1, on_choice = opts.on_choice }
+  state = { win = win, buf = buf, items = items, on_choice = opts.on_choice }
+  -- Closed without choose/cancel (:q, <C-w>c): forget it, so is_open() is true
+  -- only while the window really exists.
+  vim.api.nvim_create_autocmd("WinClosed", {
+    pattern = tostring(win),
+    once = true,
+    callback = function()
+      if state and state.win == win then state = nil end
+    end,
+  })
   if #items > 0 then
     pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
   end
@@ -110,8 +121,10 @@ function M.open(items, opts)
   map("<C-p>", function() move(-1) end, "Previous")
   map("<CR>", function()
     local s = state
-    if s and #s.items > 0 then
-      finish(s.items[s.index])
+    if s and s.win and vim.api.nvim_win_is_valid(s.win) and #s.items > 0 then
+      local row = vim.api.nvim_win_get_cursor(s.win)[1]
+      row = math.max(1, math.min(#s.items, row))
+      finish(s.items[row])
     else
       finish(nil)
     end
@@ -123,7 +136,7 @@ end
 
 --- True while a picker window is open.
 function M.is_open()
-  return state ~= nil
+  return state ~= nil and state.win ~= nil and vim.api.nvim_win_is_valid(state.win)
 end
 
 --- Close the picker without choosing (used by tests and by callers that

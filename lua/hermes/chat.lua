@@ -493,12 +493,16 @@ local function handle_update(u)
   local kind = u.sessionUpdate or ""
   if kind == "user_message_chunk" then
     -- session/load replays the user's own turns as these chunks; a live
-    -- session/prompt echoes the text locally in send(), so replay only.
-    local text = u.content and u.content.text or ""
-    if text ~= "" then
-      add_role_header("user")
-      append_text(text, at_bottom(S.chat_win))
-      schedule_render()
+    -- session/prompt echoes the text locally in send(). Render them only
+    -- while a load is replaying, so an agent that also sent them on a live
+    -- prompt could not duplicate the turn.
+    if S.loading then
+      local text = u.content and u.content.text or ""
+      if text ~= "" then
+        add_role_header("user")
+        append_text(text, at_bottom(S.chat_win))
+        schedule_render()
+      end
     end
 
   elseif kind == "agent_message_chunk" then
@@ -659,21 +663,64 @@ function M.new_session()
     vim.notify("hermes: still working — wait a moment before starting a new chat", vim.log.levels.WARN)
     return
   end
+  local prev_pinned = S.pinned
+  local snapshot
+  if S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf) then
+    snapshot = {
+      lines = vim.api.nvim_buf_get_lines(S.src_buf, 0, -1, false),
+      tool_rows = S.tool_rows,
+      header_rows = S.header_rows,
+      line_links = S.line_links,
+      links = S.links,
+      current_block = S.current_block,
+    }
+  end
   M.open()
   S.project = project_now()
   S.pinned = { root = S.project.root, name = S.project.name }
   refresh_project()
   clear_transcript()
+  S.loading = true
   acp.new_session(S.pinned.root, function()
+    S.loading = false
     with_model(function()
       refresh_project()
       schedule_render(0)
     end)
   end, function(msg)
+    S.loading = false
+    S.pinned = prev_pinned
+    refresh_project()
+    if snapshot and S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf) then
+      vim.api.nvim_buf_set_lines(S.src_buf, 0, -1, false, snapshot.lines)
+      S.tool_rows, S.header_rows, S.line_links, S.links =
+        snapshot.tool_rows, snapshot.header_rows, snapshot.line_links, snapshot.links
+      S.current_block = snapshot.current_block
+      schedule_render(0)
+    end
     push("")
     push("**could not start a session:** " .. tostring(msg))
     schedule_render(0)
   end)
+end
+
+--- Local "YYYY-MM-DD HH:MM" for an ISO-8601 timestamp that carries an offset
+--- (the agent's updatedAt is UTC). The string itself when it does not parse.
+local function format_when(iso)
+  if type(iso) ~= "string" then return "" end
+  local y, mo, d, h, mi, s, sign, oh, om =
+    iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d).*([+-])(%d%d):(%d%d)$")
+  if not y then return iso end
+  local offsecs = (tonumber(oh) * 3600 + tonumber(om) * 60) * (sign == "-" and -1 or 1)
+  -- os.time reads the wall time as local; undo the written offset and the
+  -- local offset at that moment to get the instant, then show it in local time.
+  local wall = os.time({
+    year = tonumber(y), month = tonumber(mo), day = tonumber(d),
+    hour = tonumber(h), min = tonumber(mi), sec = tonumber(s),
+  })
+  local utc_epoch = wall - offsecs
+  local instant = utc_epoch - (os.time(os.date("!*t", utc_epoch)) - utc_epoch)
+  return os.date("%Y-%m-%d %H:%M", instant)
 end
 
 --- Reopen a stored session (ACP `session/list` -> `session/load`).
@@ -682,6 +729,11 @@ end
 function M.choose_session()
   if S.busy or S.loading then
     vim.notify("hermes: still working — wait a moment before switching sessions", vim.log.levels.WARN)
+    return
+  end
+  if acp.state == "starting" or acp.state == "loading" then
+    -- session/list must not go out before initialize (or a replay) finishes
+    vim.notify("hermes: the agent is busy — try again in a moment", vim.log.levels.WARN)
     return
   end
 
@@ -734,15 +786,14 @@ function M.choose_session()
         local mark = (s.sessionId == current) and "✓ " or "  "
         local title = (type(s.title) == "string" and s.title ~= "") and s.title or "(untitled)"
         local cwd = type(s.cwd) == "string" and project.display(s.cwd) or ""
-        local when = type(s.updatedAt) == "string" and s.updatedAt or ""
-        if #when >= 16 then when = when:sub(1, 10) .. " " .. when:sub(12, 16) end
+        local when = format_when(s.updatedAt)
         return ("%s%s  %s  %s"):format(mark, title, cwd, when)
       end,
       on_choice = load_choice,
     })
   end
 
-  local function fetch(cursor, acc, pages)
+  local function fetch(cursor, acc, seen)
     local params = {}
     if cursor then params.cursor = cursor end
     acp.list_sessions(params, function(res, err)
@@ -753,9 +804,9 @@ function M.choose_session()
       end
       for _, s in ipairs((res and res.sessions) or {}) do acc[#acc + 1] = s end
       local next_cursor = res and res.nextCursor
-      pages = pages + 1
-      if type(next_cursor) == "string" and next_cursor ~= "" and pages < 10 then
-        fetch(next_cursor, acc, pages)
+      if type(next_cursor) == "string" and next_cursor ~= "" and not seen[next_cursor] then
+        seen[next_cursor] = true
+        fetch(next_cursor, acc, seen)
       else
         show(acc)
       end
@@ -769,12 +820,12 @@ function M.choose_session()
     S.pinned = { root = S.project.root, name = S.project.name }
     refresh_project()
     acp.start({ cwd = S.pinned.root }, function()
-      fetch(nil, {}, 0)
+      fetch(nil, {}, {})
     end, function(msg)
       vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
     end)
   else
-    fetch(nil, {}, 0)
+    fetch(nil, {}, {})
   end
 end
 
