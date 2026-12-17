@@ -708,6 +708,17 @@ function M.new_session()
   end)
 end
 
+--- Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's
+--- days_from_civil; floor arithmetic only, LuaJIT has no integer division).
+local function days_from_civil(y, m, d)
+  if m <= 2 then y = y - 1 end
+  local era = math.floor(y / 400)
+  local yoe = y - era * 400
+  local doy = math.floor((153 * (m + (m > 2 and -3 or 9)) + 2) / 5) + d - 1
+  local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+end
+
 --- Local "YYYY-MM-DD HH:MM" for an ISO-8601 timestamp with an offset or a
 --- trailing Z (the agent's updatedAt is UTC). The string itself when it does
 --- not parse.
@@ -723,19 +734,12 @@ local function format_when(iso)
     body:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)")
   if not y then return iso end
   local offsecs = (tonumber(oh) * 3600 + tonumber(om) * 60) * (sign == "-" and -1 or 1)
-  -- os.time reads the wall time as local; undo the written offset and the
-  -- local offset at that moment to get the instant, then show it in local time.
-  local wall = os.time({
-    year = tonumber(y), month = tonumber(mo), day = tonumber(d),
-    hour = tonumber(h), min = tonumber(mi), sec = tonumber(s),
-  })
-  local utc_epoch = wall - offsecs
-  -- Read the UTC wall clock back. isdst = nil lets mktime pick the DST rule
-  -- for that date, so the local offset is right in summer as well as winter.
-  local ut = os.date("!*t", utc_epoch)
-  ut.isdst = nil
-  local instant = utc_epoch - (os.time(ut) - utc_epoch)
-  return os.date("%Y-%m-%d %H:%M", instant)
+  -- The UTC epoch comes from the written fields by plain arithmetic: an
+  -- os.time round trip applies the local rule to the wrong clock reading
+  -- around a DST switch. os.date then shows the instant in local time.
+  local epoch = days_from_civil(tonumber(y), tonumber(mo), tonumber(d)) * 86400
+    + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s) - offsecs
+  return os.date("%Y-%m-%d %H:%M", epoch)
 end
 
 --- Reopen a stored session (ACP `session/list` -> `session/load`).
@@ -821,12 +825,13 @@ function M.choose_session()
       for _, s in ipairs((res and res.sessions) or {}) do acc[#acc + 1] = s end
       local next_cursor = res and res.nextCursor
       pages = pages + 1
-      local more = type(next_cursor) == "string" and next_cursor ~= "" and not seen[next_cursor]
+      local has_cursor = type(next_cursor) == "string" and next_cursor ~= ""
+      local more = has_cursor and not seen[next_cursor]
       if more and pages < MAX_PAGES then
         seen[next_cursor] = true
         fetch(next_cursor, acc, seen, pages)
       else
-        if more then
+        if has_cursor then
           vim.notify(("hermes: showing the first %d sessions — the list has more"):format(#acc),
             vim.log.levels.WARN)
         end

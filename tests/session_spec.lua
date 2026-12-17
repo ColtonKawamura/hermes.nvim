@@ -66,6 +66,8 @@ for i = 1, 55 do
     updatedAt = "2026-12-16T12:00:00+00:00",
   }
 end
+stored[53].updatedAt = "2026-03-08T01:30:00Z" -- 30 min into the day DST starts at 02:00
+stored[54].updatedAt = "2026-10-31T22:00:00Z" -- the evening before DST ends
 stored[55].updatedAt = "2026-07-16T12:00:00Z" -- summer (DST) and a Z suffix
 local function write_stored(list)
   vim.fn.writefile({ vim.json.encode(list) }, list_file)
@@ -241,6 +243,10 @@ vim.wait(10000, function() return picker.is_open() end, 20)
 local plines6 = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(vim.api.nvim_get_current_win()), 0, -1, false)
 check("picker: Z timestamp shows local summer time (DST, -04:00)",
   plines6[55] ~= nil and plines6[55]:find("2026-07-16 08:00", 1, true) ~= nil, plines6[55])
+check("picker: spring-forward boundary is still EST (-05:00)",
+  plines6[53] ~= nil and plines6[53]:find("2026-03-07 20:30", 1, true) ~= nil, plines6[53])
+check("picker: fall-back boundary is still EDT (-04:00)",
+  plines6[54] ~= nil and plines6[54]:find("2026-10-31 18:00", 1, true) ~= nil, plines6[54])
 press("G")
 check("move: G moves to the last row", vim.api.nvim_win_get_cursor(0)[1] == 55, vim.api.nvim_win_get_cursor(0)[1])
 press("gg")
@@ -317,6 +323,10 @@ acp.load_session("stored-01", shortA, function() end, function() end)
 acp.start({ cwd = projA }, function() end, function(m) start_err = m end)
 check("guard: start is refused while a load is replaying",
   start_err ~= nil and tostring(start_err):find("busy", 1, true) ~= nil, start_err)
+local before_refuse = src_text()
+chat.new_session()
+check("guard: chat.new_session is refused while the agent is loading",
+  src_text() == before_refuse, src_text())
 vim.wait(10000, function() return acp.state == "session" and acp.session_id == "stored-01" end, 20)
 
 acp.stop()
