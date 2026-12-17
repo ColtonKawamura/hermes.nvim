@@ -10,6 +10,9 @@
 
 local root = vim.env.HERMES_PLUGIN_DIR or vim.fn.getcwd()
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
+-- pin a zone with DST so the picker's local-time conversion is checked in both
+-- winter (-05:00) and summer (-04:00)
+vim.env.TZ = "America/New_York"
 
 local failures, checks = {}, 0
 local function check(name, cond, detail)
@@ -63,6 +66,7 @@ for i = 1, 55 do
     updatedAt = "2026-12-16T12:00:00+00:00",
   }
 end
+stored[55].updatedAt = "2026-07-16T12:00:00Z" -- summer (DST) and a Z suffix
 local function write_stored(list)
   vim.fn.writefile({ vim.json.encode(list) }, list_file)
 end
@@ -124,13 +128,6 @@ local function press(keys)
   vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "x", false)
 end
 
--- The local wall time of a UTC instant, computed independently of chat.lua.
-local function local_of_utc(y, mo, d, h, mi)
-  local wall = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = 0 })
-  local instant = wall - (os.time(os.date("!*t", wall)) - wall)
-  return os.date("%Y-%m-%d %H:%M", instant)
-end
-
 -- 1. choose_session from a stopped agent: starts it, pages through the list,
 --    opens the picker and loads the chosen session with its replay.
 chat.choose_session()
@@ -147,8 +144,8 @@ local plines = vim.api.nvim_buf_get_lines(pbuf, 0, -1, false)
 check("picker: lists all 55 sessions", #plines == 55, #plines)
 check("picker: first row is the newest session",
   plines[1] ~= nil and plines[1]:find("Stored session 01", 1, true) ~= nil, plines[1])
-check("picker: row carries local time",
-  plines[1] ~= nil and plines[1]:find(local_of_utc(2026, 12, 16, 12, 0), 1, true) ~= nil, plines[1])
+check("picker: row carries local time (winter, -05:00)",
+  plines[1] ~= nil and plines[1]:find("2026-12-16 07:00", 1, true) ~= nil, plines[1])
 check("picker: row carries the project",
   plines[1] ~= nil and plines[1]:find(dispA, 1, true) ~= nil, plines[1])
 
@@ -241,6 +238,9 @@ check("error: the pin was restored", chat.state.pinned ~= nil and chat.state.pin
 write_stored(stored)
 chat.choose_session()
 vim.wait(10000, function() return picker.is_open() end, 20)
+local plines6 = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(vim.api.nvim_get_current_win()), 0, -1, false)
+check("picker: Z timestamp shows local summer time (DST, -04:00)",
+  plines6[55] ~= nil and plines6[55]:find("2026-07-16 08:00", 1, true) ~= nil, plines6[55])
 press("G")
 check("move: G moves to the last row", vim.api.nvim_win_get_cursor(0)[1] == 55, vim.api.nvim_win_get_cursor(0)[1])
 press("gg")
@@ -287,6 +287,7 @@ check("picker: Esc cancels", not picker.is_open())
 vim.fn.writefile({ "fail" }, fail_new_file)
 local before_text = src_text()
 local before_pin = chat.state.pinned and chat.state.pinned.root
+chat.state.line_links[1] = { path = "/restored-link", line = 1 }
 chat.new_session()
 vim.wait(10000, function()
   return not chat.state.loading and src_text():find("could not start a session", 1, true) ~= nil
@@ -294,6 +295,9 @@ end, 20)
 check("new-fail: the previous transcript is restored",
   src_text():find("Answer from history for stored-55", 1, true) ~= nil, src_text())
 check("new-fail: the previous transcript comes first", src_text():sub(1, #before_text) == before_text)
+check("new-fail: the transcript maps are restored",
+  chat.state.line_links[1] ~= nil and chat.state.line_links[1].path == "/restored-link",
+  vim.inspect(chat.state.line_links[1]))
 check("new-fail: the pin is restored", chat.state.pinned ~= nil and chat.state.pinned.root == before_pin,
   chat.state.pinned and chat.state.pinned.root)
 check("new-fail: the previous session is still active",

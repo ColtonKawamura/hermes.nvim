@@ -100,10 +100,12 @@ store and come back through `session/list`.
   that the active session; `chat.new_session()` clears the transcript, pins
   the project the code window is in now and re-applies the remembered model.
 - `acp.list_sessions(params, …)` wraps `session/list` (`cursor`, `cwd`);
-  `chat.choose_session()` follows `nextCursor` for every page (a cursor seen
-  before stops the walk) and opens `picker.lua` (a floating list: `✓` on the
-  active session, title, project, local time). Starting from a stopped agent
-  runs `acp.start` first — no prompt is sent.
+  `chat.choose_session()` follows `nextCursor` for every page — it stops on an
+  empty cursor, a cursor it has already seen, or after 200 pages (with a
+  notice that more exist) — and opens `picker.lua` (a floating list: `✓` on
+  the active session, title, project, local time converted from the agent's
+  UTC `updatedAt`, DST-correct). Starting from a stopped agent runs
+  `acp.start` first — no prompt is sent.
 - `acp.load_session(id, cwd, …)` sends `session/load`; the server streams the
   conversation back as `session/update` notifications BEFORE its reply
   (`user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`,
@@ -112,9 +114,10 @@ store and come back through `session/list`.
   lets the replay through; a failure restores the previous id and state unless
   the process exited meanwhile. The reply carries `models` / `modes` /
   `configOptions` but no `sessionId`. `chat.handle_update` renders
-  `user_message_chunk` as a `## You` turn only while a load is replaying
-  (`S.loading`): a live prompt echoes the user's text locally in `send()`, so
-  a chunk echoed on a live turn is ignored rather than shown twice.
+  `user_message_chunk` as a `## You` turn only while a session switch is in
+  flight (`S.loading`: a load replay or a `session/new` request): a live
+  prompt echoes the user's text locally in `send()`, so a chunk echoed on a
+  live turn is ignored rather than shown twice.
 - One session/new or load is in flight at a time: `acp.lua` keeps
   `new_pending` and `M.state` = `loading` so `load_session`, `new_session` and
   `start` refuse a second operation while it is out (`chat.new_session` also

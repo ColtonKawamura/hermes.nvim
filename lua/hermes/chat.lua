@@ -663,6 +663,10 @@ function M.new_session()
     vim.notify("hermes: still working — wait a moment before starting a new chat", vim.log.levels.WARN)
     return
   end
+  if acp.state == "starting" or acp.state == "loading" then
+    vim.notify("hermes: the agent is busy — try again in a moment", vim.log.levels.WARN)
+    return
+  end
   local prev_pinned = S.pinned
   local snapshot
   if S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf) then
@@ -704,12 +708,19 @@ function M.new_session()
   end)
 end
 
---- Local "YYYY-MM-DD HH:MM" for an ISO-8601 timestamp that carries an offset
---- (the agent's updatedAt is UTC). The string itself when it does not parse.
+--- Local "YYYY-MM-DD HH:MM" for an ISO-8601 timestamp with an offset or a
+--- trailing Z (the agent's updatedAt is UTC). The string itself when it does
+--- not parse.
 local function format_when(iso)
   if type(iso) ~= "string" then return "" end
-  local y, mo, d, h, mi, s, sign, oh, om =
-    iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d).*([+-])(%d%d):(%d%d)$")
+  local body, sign, oh, om = iso:match("^(.-)([+-])(%d%d):(%d%d)$")
+  if not body then
+    body = iso:match("^(.-)Z$")
+    sign, oh, om = "+", "00", "00"
+  end
+  if not body then return iso end
+  local y, mo, d, h, mi, s =
+    body:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)")
   if not y then return iso end
   local offsecs = (tonumber(oh) * 3600 + tonumber(om) * 60) * (sign == "-" and -1 or 1)
   -- os.time reads the wall time as local; undo the written offset and the
@@ -719,7 +730,11 @@ local function format_when(iso)
     hour = tonumber(h), min = tonumber(mi), sec = tonumber(s),
   })
   local utc_epoch = wall - offsecs
-  local instant = utc_epoch - (os.time(os.date("!*t", utc_epoch)) - utc_epoch)
+  -- Read the UTC wall clock back. isdst = nil lets mktime pick the DST rule
+  -- for that date, so the local offset is right in summer as well as winter.
+  local ut = os.date("!*t", utc_epoch)
+  ut.isdst = nil
+  local instant = utc_epoch - (os.time(ut) - utc_epoch)
   return os.date("%Y-%m-%d %H:%M", instant)
 end
 
@@ -793,7 +808,8 @@ function M.choose_session()
     })
   end
 
-  local function fetch(cursor, acc, seen)
+  local MAX_PAGES = 200 -- safety stop for a server whose cursor never ends
+  local function fetch(cursor, acc, seen, pages)
     local params = {}
     if cursor then params.cursor = cursor end
     acp.list_sessions(params, function(res, err)
@@ -804,10 +820,16 @@ function M.choose_session()
       end
       for _, s in ipairs((res and res.sessions) or {}) do acc[#acc + 1] = s end
       local next_cursor = res and res.nextCursor
-      if type(next_cursor) == "string" and next_cursor ~= "" and not seen[next_cursor] then
+      pages = pages + 1
+      local more = type(next_cursor) == "string" and next_cursor ~= "" and not seen[next_cursor]
+      if more and pages < MAX_PAGES then
         seen[next_cursor] = true
-        fetch(next_cursor, acc, seen)
+        fetch(next_cursor, acc, seen, pages)
       else
+        if more then
+          vim.notify(("hermes: showing the first %d sessions — the list has more"):format(#acc),
+            vim.log.levels.WARN)
+        end
         show(acc)
       end
     end)
@@ -820,12 +842,12 @@ function M.choose_session()
     S.pinned = { root = S.project.root, name = S.project.name }
     refresh_project()
     acp.start({ cwd = S.pinned.root }, function()
-      fetch(nil, {}, {})
+      fetch(nil, {}, {}, 0)
     end, function(msg)
       vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
     end)
   else
-    fetch(nil, {}, {})
+    fetch(nil, {}, {}, 0)
   end
 end
 
