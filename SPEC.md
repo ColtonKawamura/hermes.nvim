@@ -34,8 +34,14 @@ is spawned.
   Leaving the input box ends insert mode, because the transcript's keys are
   normal-mode keys.
 - `<leader>cc` toggles the pane; opening it leaves the cursor ready to type.
+  The pane lives in one tab at a time: from another tab the key moves it there
+  (the old tab's pane closes), and after the tab holding it was closed the next
+  press opens it again.
 - In visual mode `<leader>cd` (and its alias `<leader>cA`) puts the selection
   in the input box as a fenced context block and leaves the cursor there.
+  Another buffer with its own `<leader>cd` mapping can hand the input a ready
+  block with `chat.add_context(label, lang, lines)` — the same heading and
+  fence, for text its buffer does not show (lineaudit's clean diff rows).
 
 ## R4 — Conversation
 

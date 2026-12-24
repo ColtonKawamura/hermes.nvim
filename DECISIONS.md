@@ -2,6 +2,32 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D23 — `<leader>cc` is per tab; `add_context` lets another buffer post a block
+
+**Decision:** the pane lives in one tab at a time. `chat.toggle()` closes only
+when the pane's windows are valid and in the current tab; `chat.open()` moves
+the pane to the current tab otherwise, closing its windows wherever they are
+first (another tab's, or stale ids after the tab holding it was closed with
+`S.open` still true). `chat.add_context(label, lang, lines)` puts a
+"Context from `<label>`" heading and a fenced `lang` block at the top of the
+input box, opens the pane and focuses the input; `chat.add_selection()` now
+builds its block and calls it.
+**Why:** Colton, 2026-12-24 — the same `<leader>cc` / `<leader>cd` interface in
+the diff views: the lineaudit review opens in its own tab (closed with `q`), and
+codediff's diff view is its own tab too. Reproduced in a pty: after the review
+tab closed with the pane inside it, the next `<leader>cc` did nothing until
+pressed twice, and with the chat open in the editor's tab, `<leader>cc` in a
+diff tab closed the editor tab's pane instead of showing one here. `add_context`
+is what lets the lineaudit review send clean unified-diff rows instead of its
+gutter text.
+**Rejected:** state per tab (the transcript, input box and ACP session are one
+conversation by design — the pane moves to whichever tab asked); a config-side
+workaround around `toggle` (the pane's own state was wrong and `open()` from
+another caller hit it too); lineaudit requiring `hermes.chat` (it stays
+standalone; the editor config is the glue).
+**Cost / boundary:** one pane at a time across tabs — moving it closes the old
+tab's pane windows (the transcript and input buffers stay, nothing is lost).
+
 ## D22 — Sessions: one process, one active session in the pane, a picker over session/list
 
 **Decision:** `setup().keys.new_session` (default `<leader>cn`; `:HermesNew`)

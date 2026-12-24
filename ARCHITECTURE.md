@@ -10,7 +10,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `init.lua` | `setup()`, keymaps, user commands (`:Hermes`, `:HermesSource`, `:HermesLog`, `:HermesRestart`, `:HermesNew`, `:HermesSessions`) |
 | `acp.lua` | process + JSON-RPC 2.0 over stdio, request/reply, notifications, server→client requests, stderr ring buffer |
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
-| `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar |
+| `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar, context blocks (`add_selection` / `add_context`) |
 | `picker.lua` | a floating list window (the session picker): pure Neovim primitives, returns the chosen item |
 | `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math, pipe tables); the pane's highlight groups, two of them computed from the scheme |
 | `syntax.lua` | code highlighting: a treesitter parser when one is installed (string parser + `highlights` query), else Neovim's bundled `syntax/` files via `synID()` |
@@ -50,6 +50,20 @@ covering the cursor and opens that file in the code window.
 The pane is therefore **two buffers**: `src_buf` (markdown, hidden, the record
 of the conversation) and `chat_buf` (what the user reads, read-only, rebuilt
 from `src_buf`). `:HermesSource` opens `src_buf` in a float.
+
+The pane lives in **one tab at a time**: `toggle()` closes it only when its
+windows are valid and in the current tab; `open()` moves it here otherwise
+(closing its windows where they were first — another tab's, or stale ids left
+after the tab holding the pane was closed with `S.open` still true). The
+transcript, input and ACP session are single: one conversation, shown in
+whichever tab asked.
+
+`chat.add_context(label, lang, lines)` is the seam for text a buffer does not
+show as-is: it puts a `Context from <label>:` heading and a fenced `lang` block
+at the top of the input box, opens the pane and focuses the input.
+`chat.add_selection()` (the global `<leader>cd`) builds its block and calls it;
+another buffer's own `<leader>cd` mapping (the lineaudit review, sending clean
+unified-diff rows) calls it directly.
 
 The agent may call back into us: `fs/read_text_file`, `fs/write_text_file`,
 `session/request_permission`. Those are registered through `acp.on()`.

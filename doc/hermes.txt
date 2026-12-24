@@ -80,11 +80,18 @@ wrong.
 3. KEYS                                                         *hermes-keys*
 
                                                 *hermes-<leader>cc*
-`<leader>cc`      Toggle the pane. Focus lands in the input box.
+`<leader>cc`      Toggle the pane. Focus lands in the input box. The pane lives
+                  in one tab at a time: pressed in another tab it moves the
+                  pane there; after the tab holding it was closed, the next
+                  press opens it again in the current tab.
 
                                           *hermes-<leader>cd* *hermes-<leader>cA*
 `<leader>cd`      Visual mode: put the selection in the input box as context
 `<leader>cA`      The same, for anyone who grew up on cA.
+                  A buffer whose own `<leader>cd` mapping sends something else
+                  (lineaudit's diff review, which sends clean diff rows) hands
+                  the pane a ready block through
+                  `require("hermes.chat").add_context(label, lang, lines)`.
 
                                                 *hermes-<leader>cC*
 `<leader>cC`      Stop the agent while it is answering.

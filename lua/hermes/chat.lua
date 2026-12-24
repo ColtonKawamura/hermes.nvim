@@ -276,18 +276,43 @@ local function input_win_options(win)
   o.fillchars = "eob: "
 end
 
+--- True when the pane's windows are valid and in the current tabpage.
+local function pane_in_current_tab()
+  return S.open
+    and S.chat_win and vim.api.nvim_win_is_valid(S.chat_win)
+    and S.input_win and vim.api.nvim_win_is_valid(S.input_win)
+    and vim.api.nvim_win_get_tabpage(S.chat_win) == vim.api.nvim_get_current_tabpage()
+end
+
+--- Close the pane's windows wherever they are, without moving focus: another
+--- tab has the pane, or the tab holding it was closed behind its back (so
+--- S.open is stale). The transcript and input buffers are kept.
+local function drop_pane_windows()
+  for _, w in ipairs({ S.input_win, S.chat_win }) do
+    if w and vim.api.nvim_win_is_valid(w) then pcall(vim.api.nvim_win_close, w, true) end
+  end
+  S.input_win, S.chat_win = nil, nil
+  S.open = false
+end
+
 --- Open the panel. Focus lands in the input box unless opts.insert == false.
+--- The pane lives in one tab at a time: called from another tab (or after its
+--- tab was closed with it still marked open), it is moved here.
 function M.open(opts)
   opts = opts or {}
   ensure_buffers()
 
-  if S.open and S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
-    if S.input_win and vim.api.nvim_win_is_valid(S.input_win) then
-      pcall(vim.api.nvim_set_current_win, S.input_win)
-      if opts.insert ~= false then vim.cmd("startinsert") end
-    end
+  if pane_in_current_tab() then
+    pcall(vim.api.nvim_set_current_win, S.input_win)
+    if opts.insert ~= false then vim.cmd("startinsert") end
     refresh_project()
     return
+  end
+
+  if S.open
+      or (S.chat_win and vim.api.nvim_win_is_valid(S.chat_win))
+      or (S.input_win and vim.api.nvim_win_is_valid(S.input_win)) then
+    drop_pane_windows()
   end
 
   local cur = vim.api.nvim_get_current_win()
@@ -334,7 +359,7 @@ function M.close()
 end
 
 function M.toggle(opts)
-  if S.open then M.close() else M.open(opts) end
+  if pane_in_current_tab() then M.close() else M.open(opts) end
 end
 
 --- What Neovim's default CTRL-L mapping does. Used only when no global
@@ -914,6 +939,38 @@ function M.choose_model()
   end)
 end
 
+--- Put a ready-made context block at the top of the input box and focus it:
+---
+---   Context from `<label>`:
+---   ```<lang>
+---   <lines>
+---   ```
+---
+--- `label` names what the lines came from (a file name, or anything else the
+--- caller wants shown); `lang` is the fence language, which may be "". The
+--- pane opens if it was closed. Another buffer's own mapping can call this to
+--- send text that is not what its buffer shows (lineaudit's clean diff rows).
+function M.add_context(label, lang, lines)
+  local block = {
+    ("Context from `%s`:"):format(label ~= nil and label ~= "" and label or "[no name]"),
+    "```" .. (lang or ""),
+  }
+  for _, l in ipairs(lines or {}) do block[#block + 1] = l end
+  block[#block + 1] = "```"
+  block[#block + 1] = ""
+
+  M.open({ insert = false })
+  local merged = {}
+  for _, l in ipairs(block) do merged[#merged + 1] = l end
+  for _, l in ipairs(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false)) do
+    merged[#merged + 1] = l
+  end
+  vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, merged)
+  pcall(vim.api.nvim_set_current_win, S.input_win)
+  vim.cmd("normal! G")
+  vim.cmd("startinsert!")
+end
+
 --- Put a visual selection (or the whole buffer) into the input box as context.
 function M.add_selection()
   local mode = vim.fn.mode()
@@ -930,26 +987,8 @@ function M.add_selection()
     lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
   end
 
-  local ft = vim.bo.filetype
   local name = vim.fn.expand("%:t")
-  local block = {
-    ("Context from `%s`:"):format(name ~= "" and name or "[no name]"),
-    "```" .. (ft ~= "" and ft or ""),
-  }
-  for _, l in ipairs(lines) do block[#block + 1] = l end
-  block[#block + 1] = "```"
-  block[#block + 1] = ""
-
-  M.open({ insert = false })
-  local merged = {}
-  for _, l in ipairs(block) do merged[#merged + 1] = l end
-  for _, l in ipairs(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false)) do
-    merged[#merged + 1] = l
-  end
-  vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, merged)
-  pcall(vim.api.nvim_set_current_win, S.input_win)
-  vim.cmd("normal! G")
-  vim.cmd("startinsert!")
+  M.add_context(name ~= "" and name or nil, vim.bo.filetype, lines)
 end
 
 --------------------------------------------------------------------------
