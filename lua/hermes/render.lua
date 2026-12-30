@@ -1080,23 +1080,21 @@ function M.to_display(src, opts)
     elseif line:sub(1, #TOOL_PREFIX) == TOOL_PREFIX then
       local row = #lines
       lines[#lines + 1] = line
+      -- Every tool line is drawn the same quiet grey whether or not it can be
+      -- opened: an underlined title made the read_file lines look unlike the
+      -- rest (D25). C-l still opens a declared location.
+      ops[#ops + 1] = { row = row, s = 0, e = #line, g = "HermesTool" }
       local target = opts.line_links and opts.line_links[i]
       -- A declared location is only a link once the file is actually there
       -- (a write tool may still be pending, a delete target is gone).
       local linked = target and target.path and resolve_file(ctx, target.path)
       if linked then
-        -- The title (after "▸ ✓ ") is the openable, underlined stretch.
+        -- The title (after "▸ ✓ ") is the openable stretch.
         local body = (line:find(" ", #TOOL_PREFIX + 1, true) or 0) + 1
         local from = math.max(0, body - 1)
-        if from > 0 then
-          ops[#ops + 1] = { row = row, s = 0, e = from, g = "HermesTool" }
-        end
-        ops[#ops + 1] = { row = row, s = from, e = #line, g = "HermesLink" }
         ctx.links[#ctx.links + 1] = {
           row = row, s = from, e = #line, path = linked, line = target.line,
         }
-      else
-        ops[#ops + 1] = { row = row, s = 0, e = #line, g = "HermesTool" }
       end
       i = i + 1
 

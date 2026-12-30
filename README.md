@@ -87,13 +87,16 @@ transcript's keys work; clicking into the transcript does the same), `<Esc>` in 
 
 ## File links
 
-A reference to a real file in the transcript is drawn underlined and opens with
-`<C-l>` in the code window, at the line when the reference carried one; the pane
-stays open. Targets come from the agent's tool calls (`tool_call.locations`),
-markdown link targets that are file paths or `file://` URIs, and file paths in
-the answer that exist under the chat's project root. A reference that does not
-resolve to a file stays ordinary text; URLs are not opened. Off a link, `<C-l>`
-keeps Neovim's normal Ctrl-L (redraw, clear hlsearch).
+A reference to a real file in the transcript opens with `<C-l>` in the code
+window, at the line when the reference carried one; the pane stays open.
+Markdown links and paths in the text that resolve are drawn underlined; a tool
+call's declared file (`tool_call.locations`) opens too but keeps the plain
+tool grey, like every other tool line, so an underline and a tool line are
+different things. Targets come from the agent's tool calls, markdown link
+targets that are file paths or `file://` URIs, and file paths in the answer
+that exist under the chat's project root. A reference that does not resolve to
+a file stays ordinary text; URLs are not opened. Off a link, `<C-l>` keeps
+Neovim's normal Ctrl-L (redraw, clear hlsearch).
 
 ## The project the chat is in
 

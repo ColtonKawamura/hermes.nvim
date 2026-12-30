@@ -119,12 +119,14 @@ Inside the pane:
   `<C-l>`       open the file link under the cursor (transcript window)
   `q`           close the pane (transcript window)
 
-A reference to a real file in the transcript is underlined: a tool call's
-location, a markdown link whose target is a file, or a path that exists under
-the chat's project root. `<C-l>` opens it in the code window at its line when
-one is known; the pane stays open. It works in the transcript whether that
-window is focused in normal or insert mode. Off a link, `<C-l>` keeps Neovim's
-normal Ctrl-L behaviour. URLs are not opened.
+A reference to a real file in the transcript is underlined: a markdown link
+whose target is a file, or a path that exists under the chat's project root.
+A tool call's own location opens the same way but is not underlined — every
+tool line, openable or not, is drawn the same quiet grey. `<C-l>` opens the
+link in the code window at its line when one is known; the pane stays open. It
+works in the transcript whether that window is focused in normal or insert
+mode. Off a link, `<C-l>` keeps Neovim's normal Ctrl-L behaviour. URLs are not
+opened.
 
 ==============================================================================
 4. COMMANDS                                                 *hermes-commands*

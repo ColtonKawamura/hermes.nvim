@@ -394,6 +394,14 @@ do
     l and (l.s .. "-" .. l.e))
   check("links: tool line target and line", l and l.path == target and l.line == 7,
     l and (tostring(l.path) .. ":" .. tostring(l.line)))
+  -- D25: a tool line looks like every other tool line; only C-l tells it opens
+  check("links: a linked tool line is not underlined", not has_group(d, 0, "HermesLink"))
+  local all_tool = true
+  for _, op in ipairs(d.ops) do
+    if op.row == 0 and op.g ~= "HermesTool" then all_tool = false end
+  end
+  check("links: a linked tool line is drawn like every other tool line", all_tool,
+    vim.inspect(groups_at(d, 0)))
 end
 
 do

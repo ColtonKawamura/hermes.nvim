@@ -2,6 +2,31 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D25 — A tool line is drawn like every other tool line; only C-l opens it
+
+**Decision:** a tool line whose `tool_call.locations` resolves to a file is
+drawn exactly like every other tool line — the whole line in `HermesTool`'s
+quiet grey, no `HermesLink` span. It stays openable: the link map still
+carries the title stretch, so `<C-l>` on the line opens the file at its line.
+Prose paths and markdown links keep their underline.
+**Why:** Colton, 2026-12-30 (card T-fhkd) — "there is still some text that is
+formated differently than otehrs. In this example, the `read_file` lines look
+different. they shoudl be the same as those other check-marked lines". The
+`read_file` lines carry a declared location, so the title was an underlined
+`HermesLink` while `skill_view`, `search_files` and `terminal` lines were
+plain grey — in a list of check-marked tool lines two broke the row of
+alike greys.
+**Rejected:** underlining every tool line instead (no target, nothing to
+underline, and it just moves the difference to other lines); dropping the
+link target so the file must be opened by hand (loses C-l on the calls that
+name a file); a lighter or different underline (a third look in the same
+list).
+**Cost / boundary:** an underlined reference in prose or a markdown link is
+still openable with C-l, but a tool line no longer shows that it opens — the
+user has to know C-l works on it (said in `:help hermes`, README and R13).
+Supersedes the "only a resolved file reference is underlined" consequence of
+D13 for tool lines only.
+
 ## D24 — Thinking text is a quiet aside; the answer is the only bright text
 
 **Decision:** the model's thinking text — an assistant message the turn
@@ -369,6 +394,9 @@ transcript modifiable so insert "works" (the buffer is generated, R5/D6).
 a link it stays a no-op, because insert mode has no native CTRL-L to keep.
 
 ## D13 — File links: protocol locations first, text second
+
+**Superseded in part by D25:** a tool line's declared location is openable but
+no longer underlined — every tool line is drawn alike.
 
 **Decision:** the renderer emits, alongside the display lines, a link map of
 display row/col → absolute file + optional line. Three sources, in this order:

@@ -190,8 +190,10 @@ may start the agent to read the model list; nothing is sent to the model.)
   buffer-local to the transcript and takes no global mapping. Off a link, the
   key runs the mapping it had before the pane (a user's global mapping, else
   Neovim's default: redraw, clear hlsearch).
-- Only an openable reference is drawn underlined; a target that does not
-  resolve stays plain text.
+- An openable reference in prose or a markdown link is drawn underlined; a
+  target that does not resolve stays plain text. A tool line is drawn like
+  every other tool line whether or not it opens — the quiet grey, no
+  underline — and `<C-l>` still opens its declared location (D25).
 
 ## R14 — Sessions
 
