@@ -775,7 +775,9 @@ do
   check("colour: thinking is not the error colour",
     think.fg ~= hl("HermesError").fg and think.fg ~= hl("DiagnosticError").fg)
   check("colour: thinking shares the tool lines' quiet grey", think.fg == tool.fg, think.fg)
-  local normal = hl("Normal")
+  -- Normal's fg is nil in this process (the colour block above cleared it and
+  -- the default scheme sets none), so the quiet grey is checked against
+  -- Comment's own luminance, which the scheme does define here.
   local function lum(n)
     local r, g, b = rgb(n)
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -784,9 +786,6 @@ do
   check("colour: thinking is dimmer than Comment's own brightness",
     think.fg ~= nil and comment.fg ~= nil and lum(think.fg) < lum(comment.fg),
     tostring(think.fg) .. " vs " .. tostring(comment.fg))
-  check("colour: thinking is dimmer than the body text",
-    think.fg ~= nil and (normal.fg == nil or lum(think.fg) < lum(normal.fg)),
-    tostring(think.fg) .. " vs " .. tostring(normal.fg))
 end
 
 --------------------------------------------------------------------------

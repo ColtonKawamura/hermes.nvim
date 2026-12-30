@@ -168,7 +168,31 @@ check("tight: the answer line is plain and bright",
   aline2 == "Tight answer." and ai2 ~= nil and groups_on(ai2)["HermesThinking"] == nil, aline2)
 
 --------------------------------------------------------------------------
--- 4. a replayed session (no messageIds): thinking still lands before the tool
+-- 4. thinking that ends in a newline: its blank tail row is marked too, and
+--    the answer after it must not open on that row
+--------------------------------------------------------------------------
+send("trail")
+vim.wait(2000, function() return display_find("After newline.") ~= nil end, 20)
+
+local trail_src = src_row("Trailing thinking.")
+local after_src = src_row("After newline.")
+check("newline: the answer has its own source row",
+  trail_src ~= nil and after_src ~= nil and after_src > trail_src,
+  tostring(trail_src) .. " vs " .. tostring(after_src))
+check("newline: the thinking row is thinking", trail_src and is_thinking_rows(trail_src), trail_src)
+check("newline: the answer row is not thinking",
+  after_src and not is_thinking_rows(after_src), after_src)
+local nti, ntline = display_find("Trailing thinking.")
+local nai, naline = display_find("After newline.")
+check("newline: the thinking line carries the activity bullet",
+  ntline ~= nil and ntline:sub(1, #"▸ ") == "▸ ", ntline)
+check("newline: the thinking line is painted quiet",
+  nti ~= nil and groups_on(nti)["HermesThinking"] == true)
+check("newline: the answer line is plain and bright",
+  naline == "After newline." and nai ~= nil and groups_on(nai)["HermesThinking"] == nil, naline)
+
+--------------------------------------------------------------------------
+-- 5. a replayed session (no messageIds): thinking still lands before the tool
 --    call, the replayed answer stays plain
 --------------------------------------------------------------------------
 chat.choose_session()
