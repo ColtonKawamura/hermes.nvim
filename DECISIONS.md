@@ -2,6 +2,58 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D24 — Thinking text is a quiet aside; the answer is the only bright text
+
+**Decision:** the model's thinking text — an assistant message the turn
+continues past (a tool call follows it, or another message starts) — is drawn
+with the activity bullet `▸` on every display line and the `HermesThinking`
+group. `HermesThinking` and `HermesTool` share one computed quiet grey, now
+further from the body text: `Comment`'s luminance moved a third of the way
+back toward the canvas (`QUIET_STEP` in `render.lua`), so in solarized-osaka
+vivid the activity grey is `#696969` where `Comment` is `#7b99a2` and body
+text `#b6c5c6`. The working indicator takes the same quiet grey (it used to
+link `Comment`, an italic teal; SPEC R4 already said neutral grey).
+`chat.lua` tracks the streaming assistant message in `state.msg` (its
+`messageId`, nil on a replay, and its 1-based source rows) and draws it as the
+answer while it streams; it demotes the rows to `state.thinking_rows` only
+when the stream shows the message was interim — a `tool_call` arrives, or a
+chunk carries another `messageId`. The message still open when the turn ends
+(prompt reply, cancel, exit, a replayed `user_message_chunk`, a completed
+`session/load`) is the answer and never marked. `render.to_display` takes the
+rows as `opts.thinking`, prefixes the activity bullet and lays the quiet grey
+under the row ahead of its own spans (a code chip or syntax colour inside
+thinking still wins its cells).
+**Why:** Colton, 2026-12-30 (card T-fhkd) — "it's not clear to me where the
+actual response is and the 'thinking' ends. make it so that all 'thinking' or
+tool running and in a much more subdued color than the actual response, so my
+eye can quickly pick out what is a response", then "it doesn't have to be a
+font color, it could be a symbol bullet marker". The screenshot he sent showed
+the model's interim text between tool calls (DeepSeek-V4.1-Flash writes a
+sentence of commentary before each call, a separate `agent_message_chunk`
+message); it was drawn in `Normal` with no mark, so it read exactly like the
+answer. The reasoning stream (`agent_thought_chunk`) the pane drops entirely,
+so the visible "thinking" had to be the interim messages.
+**Rejected:** a bullet alone with no colour change (the dimming is what makes
+the answer pop at a glance); dimming the answer instead and leaving thinking
+bright; linking a scheme group (`Special`/`Comment`) for thinking (D16: a
+vivid scheme's accents are alert colours, and `Comment` is italic and teal); a
+per-message "thinking" flag on the wire (ACP has none — `messageId` only
+separates messages; trusting a tag would also misdraw any agent that omitted
+it); showing `agent_thought_chunk` reasoning in this change (new content, not
+a restyle — the transcript would balloon with text the pane never showed);
+italic or background-band thinking (D16 found italic harder to scan; a band
+competes with the code chip's).
+**Cost / boundary:** a message is drawn as the answer while it streams and
+dims when a tool call or a new `messageId` follows it (one render). Thinking
+rows are source rows, so a re-render (including a `:HermesSource` view) never
+moves the mark; an edit that renumbered rows would, and nothing does that. On
+a replay there are no messageIds: a commentary message is only told from the
+answer because a tool call follows it. Inline code chips, syntax colours and
+list bullets inside thinking text keep their own colours — only the grey base
+is quieter. `Comment` absent from a scheme falls back to Normal-based grey as
+before; on a light canvas the grey moves toward the canvas (lighter), so it
+stays subdued.
+
 ## D23 — `<leader>cc` is per tab; `add_context` lets another buffer post a block
 
 **Decision:** the pane lives in one tab at a time. `chat.toggle()` closes only

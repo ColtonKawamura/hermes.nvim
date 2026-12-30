@@ -71,10 +71,14 @@ target, and keeps whatever styling the text itself had: a backticked path
 stays on its code chip, a markdown link's words read as plain text. C-l has
 nothing to open on either.
 
-Tool lines and the working indicator are drawn in a muted grey: the pane does
-not paint tool calls or its working indicator with the colorscheme's alert
-colour, so red (or whatever your scheme uses for errors) means something went
-wrong.
+Tool lines, the working indicator and the model's thinking text are drawn in a
+muted grey, well below the brightness of the answer's own text: the pane does
+not paint them with the colorscheme's alert colour, so red (or whatever your
+scheme uses for errors) means something went wrong. Thinking text is the
+model's interim words in a turn — the text before a tool call, or before a
+later message — and each of its lines starts with `▸`, the same activity
+bullet a tool line carries. The turn's answer is the only text that is
+neither dimmed nor bulleted.
 
 ==============================================================================
 3. KEYS                                                         *hermes-keys*

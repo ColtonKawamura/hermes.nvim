@@ -52,6 +52,14 @@ is spawned.
   drawn in a muted neutral grey, never in the colorscheme's alert colour: that
   colour is for errors. (Structural marks such as bullets may still use a
   scheme accent.)
+- The model's thinking text — an assistant message the turn continues past (a
+  tool call follows it, or another message starts) — is drawn as a quiet
+  aside: every display line of it starts with the activity bullet `▸`, the
+  same one a tool line carries, and is painted in that muted neutral grey,
+  clearly below the brightness of the answer's own text. The turn's answer
+  keeps the body colour and no bullet, so it is the only bright, unbulleted
+  text in the turn. A message streams as the answer until the stream shows it
+  was thinking; then it dims.
 - Agent errors are shown in the transcript, not swallowed.
 
 ## R5 — Markdown rendering

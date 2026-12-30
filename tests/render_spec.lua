@@ -726,6 +726,66 @@ do
 end
 
 --------------------------------------------------------------------------
+-- thinking: interim assistant text is a quiet aside; the answer stays plain
+--------------------------------------------------------------------------
+
+do
+  local src = {
+    "## Hermes",                                            -- 1
+    "▸ ✓ read_file: contacts.jl L130-199",                  -- 2
+    "The user is asking about `ParticleSystem` — whether those braces mean fields.", -- 3
+    "▸ ✓ terminal: echo hi",                                -- 4
+    "Close — but no. Those braces don't hold data.",        -- 5
+  }
+  local d = display(src, { thinking = { 3 } })
+  local tl, ti = find_line(d, function(l) return l:find("The user is asking", 1, true) ~= nil end)
+  local al, ai = find_line(d, function(l) return l:find("Close — but no", 1, true) ~= nil end)
+  check("thinking: the thinking line carries the activity bullet",
+    tl ~= nil and tl:sub(1, #"▸ ") == "▸ ", tl)
+  check("thinking: the chip on a thinking line moved behind the bullet",
+    tl == "▸ The user is asking about ParticleSystem — whether those braces mean fields.", tl)
+  check("thinking: the thinking row is painted quiet",
+    ti ~= nil and has_group(d, ti - 1, "HermesThinking"))
+  check("thinking: the answer line is plain text",
+    al == "Close — but no. Those braces don't hold data.", al)
+  check("thinking: the answer row is not quiet",
+    ai ~= nil and not has_group(d, ai - 1, "HermesThinking"))
+  check("thinking: an untouched line has no quiet span", not has_group(d, 1, "HermesThinking"))
+
+  -- the quiet grey is the row's base span, laid ahead of the row's own spans:
+  -- the code chip still shows on top, over the text it belongs to
+  local first, code_s, code_e
+  for _, op in ipairs(d.ops) do
+    if op.row == ti - 1 then
+      if not first then first = op.g end
+      if op.g == "HermesCode" then code_s, code_e = op.s, op.e end
+    end
+  end
+  local want_s = #"▸ The user is asking about "
+  check("thinking: the quiet span is the row's first", first == "HermesThinking", first)
+  check("thinking: the chip sits on its own text behind the bullet",
+    code_s == want_s and code_e == want_s + #"ParticleSystem", tostring(code_s) .. "-" .. tostring(code_e))
+end
+
+do
+  local think = hl("HermesThinking")
+  local tool = hl("HermesTool")
+  check("colour: thinking has a foreground", think.fg ~= nil)
+  check("colour: thinking is neutral grey", think.fg and neutral(think.fg), think.fg)
+  check("colour: thinking is not the error colour",
+    think.fg ~= hl("HermesError").fg and think.fg ~= hl("DiagnosticError").fg)
+  check("colour: thinking shares the tool lines' quiet grey", think.fg == tool.fg, think.fg)
+  local normal = hl("Normal")
+  local function lum(n)
+    local r, g, b = rgb(n)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  end
+  check("colour: thinking is dimmer than the body text",
+    think.fg ~= nil and (normal.fg == nil or lum(think.fg) < lum(normal.fg)),
+    tostring(think.fg) .. " vs " .. tostring(normal.fg))
+end
+
+--------------------------------------------------------------------------
 -- report
 --------------------------------------------------------------------------
 

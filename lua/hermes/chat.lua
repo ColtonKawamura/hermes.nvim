@@ -25,6 +25,8 @@ local S = {
   code_win = nil,       -- the window to return to
   tool_rows = {},       -- toolCallId -> 0-based row of its status line
   header_rows = {},     -- 1-based src rows of the "## You"/"## Hermes" headings
+  thinking_rows = {},   -- 1-based src rows of interim assistant text (thinking)
+  msg = nil,            -- the assistant message streaming now: { id, first, last }
   line_links = {},      -- 1-based source row -> { path, line } for a tool line
   links = {},           -- last paint's display links: { row, s, e, path, line }
   current_block = nil,  -- "user" | "assistant"
@@ -91,6 +93,27 @@ local function append_text(text, stick)
   scroll_to_bottom(S.chat_win, stick)
 end
 
+--- The assistant message streaming now, by the source rows its text occupies.
+--- Every message but the turn's last is thinking (interim text between tool
+--- calls), so the rows are recorded and only turned into thinking when the
+--- stream itself shows that: a tool call follows, or another messageId starts.
+--- The message that ends the turn is the answer and stays plain (D24).
+local function message_open(mid)
+  local count = vim.api.nvim_buf_line_count(S.src_buf)
+  S.msg = { id = mid, first = count, last = count }
+end
+
+--- The streaming message has ended. `thinking` marks its rows as thinking;
+--- otherwise it was the turn's answer and nothing changes.
+local function message_close(thinking)
+  local m = S.msg
+  S.msg = nil
+  if not (m and thinking) then return end
+  for row = m.first, m.last do
+    S.thinking_rows[#S.thinking_rows + 1] = row
+  end
+end
+
 --- Re-render the transcript (debounced: streaming fires many chunks).
 local function schedule_render(delay)
   if not S.render_timer then S.render_timer = uv.new_timer() else S.render_timer:stop() end
@@ -118,6 +141,7 @@ local function schedule_render(delay)
     S.links = render.paint(src, S.chat_buf, {
       width = width, busy = S.busy, cwd = cwd, line_links = S.line_links,
       lang = lang, inline_syntax = S.inline_syntax, turn_starts = S.header_rows,
+      thinking = S.thinking_rows,
     })
     if stick then scroll_to_bottom(S.chat_win, true) end
   end))
@@ -132,8 +156,8 @@ local function clear_transcript()
   if S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf) then
     vim.api.nvim_buf_set_lines(S.src_buf, 0, -1, false, {})
   end
-  S.tool_rows, S.header_rows, S.line_links, S.links = {}, {}, {}, {}
-  S.current_block = nil
+  S.tool_rows, S.header_rows, S.thinking_rows, S.line_links, S.links = {}, {}, {}, {}, {}
+  S.current_block, S.msg = nil, nil
   schedule_render(0)
 end
 
@@ -221,7 +245,8 @@ local function ensure_buffers()
   -- the transcript is markdown held in a hidden buffer ...
   if not (S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf)) then
     -- a new transcript: rows from the previous one mean nothing here
-    S.tool_rows, S.header_rows, S.line_links, S.links = {}, {}, {}, {}
+    S.tool_rows, S.header_rows, S.thinking_rows, S.line_links, S.links = {}, {}, {}, {}, {}
+    S.msg = nil
     S.src_buf = vim.api.nvim_create_buf(false, true)
     vim.bo[S.src_buf].bufhidden = "hide"
     vim.bo[S.src_buf].swapfile = false
@@ -524,6 +549,8 @@ local function handle_update(u)
     if S.loading then
       local text = u.content and u.content.text or ""
       if text ~= "" then
+        -- the previous replayed message was that turn's answer
+        message_close(false)
         add_role_header("user")
         append_text(text, at_bottom(S.chat_win))
         schedule_render()
@@ -533,12 +560,26 @@ local function handle_update(u)
   elseif kind == "agent_message_chunk" then
     local text = u.content and u.content.text or ""
     if text ~= "" then
+      local mid = u.messageId
+      -- a new assistant message means the one that streamed before it was not
+      -- the turn's answer but the model thinking out loud (D24)
+      if S.msg and S.msg.id and mid and mid ~= S.msg.id then
+        message_close(true)
+      end
       add_role_header("assistant")
+      if not S.msg then
+        message_open(mid)
+      elseif mid and not S.msg.id then
+        S.msg.id = mid
+      end
       append_text(text, at_bottom(S.chat_win))
+      S.msg.last = vim.api.nvim_buf_line_count(S.src_buf)
       schedule_render()
     end
 
   elseif kind == "tool_call" then
+    -- text streamed before a tool call was thinking, not the answer (D24)
+    message_close(true)
     add_role_header("assistant")
     local id = u.toolCallId or ("t" .. tostring(vim.uv.now()))
     local title = u.title or u.kind or "tool"
@@ -611,6 +652,7 @@ function M.send()
   if text == "" then return end
   clear_input()
   M.open({ insert = false })
+  message_close(false) -- a turn that ended without its reply left nothing open
 
   add_role_header("user")
   append_text(text, true)
@@ -625,6 +667,8 @@ function M.send()
       prompt = { { type = "text", text = text } },
     }, function(res, err)
       S.busy = false
+      -- the last message of the turn is the answer: it stays plain (D24)
+      message_close(false)
       if err then
         push("")
         push("**error:** " .. tostring(err.message or err.code))
@@ -653,6 +697,7 @@ function M.send()
       with_model(dispatch)
     end, function(msg)
       S.busy = false
+      message_close(false)
       push("")
       push("**could not start the agent:** " .. tostring(msg))
       schedule_render(0)
@@ -664,6 +709,7 @@ function M.cancel()
   if not S.busy then return end
   acp.cancel()
   S.busy = false
+  message_close(false)
   schedule_render(0)
 end
 
@@ -674,6 +720,7 @@ function M.restart()
   acp.stop()
   S.busy = false
   S.loading = false
+  message_close(false)
   S.pinned = nil
   project.clear_cache()
   refresh_project()
@@ -699,6 +746,8 @@ function M.new_session()
       lines = vim.api.nvim_buf_get_lines(S.src_buf, 0, -1, false),
       tool_rows = S.tool_rows,
       header_rows = S.header_rows,
+      thinking_rows = S.thinking_rows,
+      msg = S.msg,
       line_links = S.line_links,
       links = S.links,
       current_block = S.current_block,
@@ -722,9 +771,10 @@ function M.new_session()
     refresh_project()
     if snapshot and S.src_buf and vim.api.nvim_buf_is_valid(S.src_buf) then
       vim.api.nvim_buf_set_lines(S.src_buf, 0, -1, false, snapshot.lines)
-      S.tool_rows, S.header_rows, S.line_links, S.links =
-        snapshot.tool_rows, snapshot.header_rows, snapshot.line_links, snapshot.links
-      S.current_block = snapshot.current_block
+      S.tool_rows, S.header_rows, S.thinking_rows, S.line_links, S.links =
+        snapshot.tool_rows, snapshot.header_rows, snapshot.thinking_rows,
+        snapshot.line_links, snapshot.links
+      S.current_block, S.msg = snapshot.current_block, snapshot.msg
       schedule_render(0)
     end
     push("")
@@ -802,6 +852,8 @@ function M.choose_session()
     acp.load_session(sid, cwd, function()
       S.loading = false
       S.current_block = nil
+      -- the replay ended on that turn's answer: it stays plain (D24)
+      message_close(false)
       refresh_project()
       schedule_render(0)
     end, function(err)
@@ -1084,6 +1136,7 @@ function M.setup(cfg)
   acp.on_exit(function()
     S.pinned = nil
     S.loading = false
+    message_close(false)
     refresh_project()
     if S.busy then
       S.busy = false

@@ -92,20 +92,33 @@ local function chip_bg()
   return grey(math.max(0, math.min(1, v)))
 end
 
---- Tool lines and thinking are muted: red/orange is reserved for errors
---- (HermesError), so nothing routine may borrow the scheme's alert colour.
+--- How far the activity grey sits from Comment's brightness back toward the
+--- canvas (0 = Comment's own brightness, 1 = the canvas). A third of the way
+--- back is still legible but clearly quieter than the answer's Normal text.
+local QUIET_STEP = 0.32
+
+--- Tool lines, thinking text and the working indicator are muted: red/orange
+--- is reserved for errors (HermesError), so nothing routine may borrow the
+--- scheme's alert colour. The grey is darker (on a dark canvas) than Comment,
+--- so the answer is the only full-brightness text in the transcript (D24).
 local function quiet_fg()
+  local level
   local comment = hl_of("Comment")
   if comment and comment.fg then
     local r, g, b = channels(comment.fg)
-    return grey(luma(r, g, b))
+    level = luma(r, g, b)
+  else
+    local normal = hl_of("Normal")
+    if normal and normal.fg then
+      local r, g, b = channels(normal.fg)
+      level = luma(r, g, b) * 0.8
+    else
+      level = vim.o.background == "light" and 0.45 or 0.62
+    end
   end
-  local normal = hl_of("Normal")
-  if normal and normal.fg then
-    local r, g, b = channels(normal.fg)
-    return grey(luma(r, g, b) * 0.8)
-  end
-  return grey(vim.o.background == "light" and 0.45 or 0.62)
+  local cr, cg, cb = channels(canvas_bg())
+  local canvas = luma(cr, cg, cb)
+  return grey(math.max(0, math.min(1, level + (canvas - level) * QUIET_STEP)))
 end
 
 -- Which attributes count as "this group paints something".
@@ -170,9 +183,11 @@ function M.define_highlights()
   set("HermesMath", { link = first_existing({ "Function" }, "Function"), bold = true })
   -- a call site in a code block: Vim's julia syntax leaves these uncoloured
   set("HermesCall", { link = first_existing({ "Function" }, "Function") })
-  -- the model's thinking and tool calls: muted grey, never red — that colour
-  -- is reserved for HermesError
+  -- the model's thinking and tool calls: one muted grey, never red — that
+  -- colour is reserved for HermesError. `HermesTool` draws tool lines and the
+  -- working indicator, `HermesThinking` the thinking text between them (D16, D24)
   set("HermesTool", { fg = quiet_fg() })
+  set("HermesThinking", { fg = quiet_fg() })
   set("HermesDim", { link = first_existing({ "Comment" }, "Comment") })
   set("HermesProjectName", { link = first_existing({ "Title" }, "Title"), bold = true })
   set("HermesProjectWarn", { link = first_existing({ "DiagnosticWarn" }, "WarningMsg") })
@@ -639,8 +654,10 @@ local function segments(text, w)
 end
 
 --- Build display lines + highlight spans from markdown source lines.
---- opts.width  usable pane width (borders and rules)
---- opts.busy   append the "thinking" line
+--- opts.width     usable pane width (borders and rules)
+--- opts.busy      append the "thinking" line
+--- opts.thinking  1-based source rows of the model's thinking text (interim
+---                assistant text between tool calls): drawn as a quiet aside
 function M.to_display(src, opts)
   opts = opts or {}
   local width = math.max(16, (opts.width or 60) - 2)
@@ -884,9 +901,45 @@ function M.to_display(src, opts)
     end
   end
 
+  -- Thinking text — the model's interim words between tool calls: chat.lua
+  -- passes its 1-based source rows as opts.thinking, and every display row
+  -- they emit is turned into a quiet aside by aside() below (D24).
+  local thinking = {}
+  if opts.thinking then
+    for _, ln in ipairs(opts.thinking) do thinking[ln] = true end
+  end
+
+  --- The display rows row0..#lines-1, ops op0+1..#ops and links lk0+1..#ctx.links
+  --- were emitted for one thinking source line. Prefix each non-blank row with
+  --- the activity bullet (the tool line's "▸") and lay the quiet grey under the
+  --- whole row. The base op goes ahead of the row's own spans so a code chip or
+  --- a syntax colour still wins its cells; the rest keep their colours, dimmed
+  --- only where they do not paint a foreground of their own.
+  local function aside(row0, op0, lk0)
+    local w = #TOOL_PREFIX
+    local bases = {}
+    for row = row0, #lines - 1 do
+      if lines[row + 1] ~= "" then
+        lines[row + 1] = TOOL_PREFIX .. lines[row + 1]
+        bases[#bases + 1] = { row = row, s = 0, e = #lines[row + 1], g = "HermesThinking" }
+      end
+    end
+    for k = op0 + 1, #ops do
+      local op = ops[k]
+      if op.row >= row0 then op.s, op.e = op.s + w, op.e + w end
+    end
+    for k = lk0 + 1, #ctx.links do
+      local l = ctx.links[k]
+      if l.row >= row0 then l.s, l.e = l.s + w, l.e + w end
+    end
+    for k = #bases, 1, -1 do table.insert(ops, op0 + 1, bases[k]) end
+  end
+
   local i = 1
   local blanks = 0
   while i <= #src do
+    local src_row = i
+    local row0, op0, lk0 = #lines, #ops, #ctx.links
     local line = src[i]
     local fence_lang = line:match("^%s*```%s*([%w_+.%-]*)[ ]*$")
     -- a span's language is decided per line: a fence earlier in the same
@@ -1084,11 +1137,13 @@ function M.to_display(src, opts)
       blanks = 0
       i = i + 1
     end
+
+    if thinking[src_row] then aside(row0, op0, lk0) end
   end
 
   if opts.busy then
     emit("")
-    emit("  ⏳ thinking…  (C-c to stop)", "HermesDim")
+    emit("  ⏳ thinking…  (C-c to stop)", "HermesThinking")
   end
 
   if #lines == 0 then lines[1] = "" end

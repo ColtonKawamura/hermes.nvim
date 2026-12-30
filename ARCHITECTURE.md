@@ -65,6 +65,17 @@ at the top of the input box, opens the pane and focuses the input.
 another buffer's own `<leader>cd` mapping (the lineaudit review, sending clean
 unified-diff rows) calls it directly.
 
+**Thinking text.** `chat.lua` keeps the assistant message streaming now in
+`state.msg` — its `messageId` (nil on a replay) and the 1-based source rows
+its text occupies. The message ends when a `tool_call` arrives or a chunk
+carries another `messageId`; its rows then join `state.thinking_rows`, which
+`render.paint` takes as `opts.thinking`. `to_display` prefixes every display
+row those source rows emit with the activity bullet `▸` and lays
+`HermesThinking` (the quiet grey of D24) under it ahead of the row's own
+spans. The message still open when the turn ends — the `session/prompt` reply,
+`cancel`, an exiting agent, a replayed `user_message_chunk`, a completed
+`session/load` — is the turn's answer: its rows are never marked (D24).
+
 The agent may call back into us: `fs/read_text_file`, `fs/write_text_file`,
 `session/request_permission`. Those are registered through `acp.on()`.
 
@@ -217,11 +228,13 @@ store and come back through `session/list`.
     the file it just opened.
 
 15. **A group that encodes a look is computed, not linked.** `HermesCode` (the
-    inline-code chip) and `HermesTool` (thinking and tool lines) cannot link to
-    a scheme group: in a vivid scheme the markup group is yellow-on-green and
-    `Special` is the alert orange, so routine activity read as an error. Both
-    are derived at setup from `Normal`/`NormalFloat`/`Pmenu` and `Comment` —
-    the hue dropped, only brightness kept — and recomputed on `ColorScheme`,
+    inline-code chip), `HermesTool` (tool lines and the working indicator) and
+    `HermesThinking` (the model's thinking text) cannot link to a scheme
+    group: in a vivid scheme the markup group is yellow-on-green and `Special`
+    is the alert orange, so routine activity read as an error. All three are
+    derived at setup from `Normal`/`NormalFloat`/`Pmenu` and `Comment` — the
+    hue dropped, only brightness kept, and the activity grey pulled a third of
+    the way back toward the canvas (D24) — and recomputed on `ColorScheme`,
     which a link would have followed for free. Every other `Hermes*` group
     still links, so the pane inherits the rest of the scheme.
 
@@ -291,6 +304,18 @@ store and come back through `session/list`.
     callback. A failed load restores the previous id and state only while
     `M.state` is still `loading`; if it turned `exited` the exit handler has
     already reset everything.
+
+22. **Whether a message is thinking is decided by what follows it, never by a
+    tag on it.** ACP has no "interim" marker: `messageId` separates one
+    assistant message from the next (and is absent on a replay), and a tool
+    call is its own update. So `chat.lua` draws every streaming message as
+    the answer and demotes its rows to `thinking_rows` only when a tool call,
+    another `messageId`, or (in a replay) the next turn shows it was interim
+    text — and drops the open message unmarked at every end-of-turn path
+    (prompt reply, cancel, exit, replayed user chunk, completed load). A
+    review that flips the test to "mark the message now, unmark it when it
+    turns out to be the answer" would leave every answer dimmed whenever an
+    end path forgot to run.
 
 ## Where the zero-dependency rule is enforced
 

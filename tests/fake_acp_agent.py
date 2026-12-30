@@ -13,6 +13,11 @@ Env:
                       {sessionId, cwd, title, updatedAt}); re-read on every call
                       so a test can change it. Pages of 50, cursor = last id.
   FAKE_ACP_TOOL=1     a prompt emits a tool call with a declared location
+  FAKE_ACP_THINKING=1 a prompt emits the model's thinking as interim message text
+                      before a tool call (first prompt) or before a second message
+                      with another messageId (second prompt); a replayed session
+                      gets a thinking message before its tool call. The turn's
+                      last message is the answer ("...answer..."/"ok" stays off).
   FAKE_ACP_STALE=1    a prompt also emits a chunk for a session id that is not
                       the active one (a client that does not filter shows it)
   FAKE_ACP_ECHO=1     a prompt also emits a user_message_chunk for the active
@@ -32,6 +37,7 @@ calls_path = sys.argv[3] if len(sys.argv) > 3 else None
 PAGE_SIZE = 50
 current_session_id = "test-session"
 session_count = 0
+prompt_count = 0
 
 
 def send(obj):
@@ -139,6 +145,11 @@ for raw in sys.stdin:
             # the real server streams the replayed transcript BEFORE the reply
             update(sid, {"sessionUpdate": "user_message_chunk",
                          "content": {"type": "text", "text": "Question from history for " + sid}})
+            if os.environ.get("FAKE_ACP_THINKING") == "1":
+                # replayed chunks carry no messageId: only the order says the
+                # text before a tool call was thinking
+                update(sid, {"sessionUpdate": "agent_message_chunk",
+                             "content": {"type": "text", "text": "Thinking from history for " + sid}})
             update(sid, {"sessionUpdate": "tool_call", "toolCallId": "hist-tc1",
                          "title": "read_file: src/main.lua", "kind": "read",
                          "status": "completed"})
@@ -200,8 +211,28 @@ for raw in sys.stdin:
                              "locations": [{"path": tilde, "line": 1}]})
                 update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "tc2",
                              "status": "completed"})
-        update(sid, {"sessionUpdate": "agent_message_chunk",
-                     "content": {"type": "text", "text": "ok"}})
+        if os.environ.get("FAKE_ACP_THINKING") == "1":
+            prompt_count += 1
+            if prompt_count == 1:
+                # interim text before a tool call: it was thinking, not the answer
+                update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "m-think-1",
+                             "content": {"type": "text", "text": "\n\nLet me read the file first."}})
+                update(sid, {"sessionUpdate": "tool_call", "toolCallId": "tc1",
+                             "title": "read_file: src/main.lua", "kind": "read", "status": "pending"})
+                update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "tc1",
+                             "status": "completed"})
+                answer = "\n\nThe answer is 42."
+            else:
+                # interim text followed by another messageId, no tool call between
+                update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "m-think-2",
+                             "content": {"type": "text", "text": "\n\nOne more look first."}})
+                answer = "\n\nSecond answer."
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "messageId": "m-answer-%d" % prompt_count,
+                         "content": {"type": "text", "text": answer}})
+        else:
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "ok"}})
         send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
 
     elif mid is not None:
