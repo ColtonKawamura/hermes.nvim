@@ -15,7 +15,7 @@ Env:
   FAKE_ACP_TOOL=1     a prompt emits a tool call with a declared location
   FAKE_ACP_THINKING=1 a prompt emits the model's thinking as interim message text
                       before a tool call (first prompt), before a second message
-                      with another messageId (second message), with no leading
+                      with another messageId (second prompt), with no leading
                       newline at all (third prompt), or ending in a newline
                       (fourth prompt); a replayed session gets a thinking
                       message before its tool call. The turn's last message is

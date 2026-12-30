@@ -69,9 +69,9 @@ unified-diff rows) calls it directly.
 `state.msg` — its `messageId` (nil on a replay) and the 1-based source rows
 its text occupies. A new message is opened on a fresh row whenever the last
 source row holds text or is a row the thinking already marked (a trailing
-newline leaves a blank row that gets marked too), so two messages never share
-a row (a replay chunk carries no `messageId`, and a message opened without
-one adopts the first id it sees). The message ends when a `tool_call` arrives or a chunk
+newline leaves a blank row that gets marked too), so an answer never shares a
+row with the thinking (a replay chunk carries no `messageId`, and a message
+opened without one adopts the first id it sees). The message ends when a `tool_call` arrives or a chunk
 carries another `messageId`; its rows then join `state.thinking_rows`, which
 `render.paint` takes as `opts.thinking`. `to_display` prefixes every display
 row those source rows emit with the activity bullet `▸` and lays
@@ -321,9 +321,10 @@ store and come back through `session/list`.
     the start of a new `send`). A review that flips the test to "mark the
     message now, unmark it when it turns out to be the answer" would leave
     every answer dimmed whenever an end path forgot to run. Rows are marked
-    whole, so two messages never share one: `message_open` breaks the line
-    when the last row holds text or is already marked as thinking (the blank
-    tail a trailing newline leaves). A new `messageId` is taken as a new message
+    whole, so no message opens on a row that holds text or is already marked
+    as thinking: `message_open` breaks the line when the last row is one of
+    those (the blank tail a trailing newline leaves); an unmarked blank row
+    can still be reused. A new `messageId` is taken as a new message
     — a split answer would have its first half dimmed, which Hermes' allocator
     never produces (it closes an id at a tool call, an interim message or the
     end of the turn).

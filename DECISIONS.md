@@ -17,13 +17,14 @@ link `Comment`, an italic teal; SPEC R4 already said neutral grey).
 `messageId`, nil on a replay, and its 1-based source rows) and draws it as the
 answer while it streams; it demotes the rows to `state.thinking_rows` only
 when the stream shows the message was interim — a `tool_call` arrives, or a
-chunk carries another `messageId`. A new message always starts on a fresh
-source row: `message_open` breaks the line when the last row holds text or is
-a row the thinking already marked (a trailing newline leaves a blank tail row
-that gets marked with the rest), so the answer can never share a row with the
-thinking before it. The break can leave one blank source row when the new
-chunk itself starts with a newline; `to_display` collapses consecutive blank
-rows, so the pane still shows one. A message whose
+chunk carries another `messageId`. A new message never starts on a row that
+holds text or is already marked as thinking: `message_open` breaks the line
+when the last row is one of those (a trailing newline leaves a blank tail row
+that gets marked with the rest); an unmarked blank row may still be reused.
+So the answer can never share a row with the thinking before it. The break
+can leave one blank source row when the new chunk itself starts with a
+newline; `to_display` collapses consecutive blank rows, so the pane still
+shows one. A message whose
 first chunk had no `messageId` adopts the first id it sees rather than
 splitting in two (a replayed session has no ids at all). The message still
 open when the turn ends (prompt reply, cancel, exit, restart, a replayed
