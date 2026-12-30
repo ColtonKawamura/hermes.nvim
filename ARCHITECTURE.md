@@ -67,14 +67,18 @@ unified-diff rows) calls it directly.
 
 **Thinking text.** `chat.lua` keeps the assistant message streaming now in
 `state.msg` — its `messageId` (nil on a replay) and the 1-based source rows
-its text occupies. The message ends when a `tool_call` arrives or a chunk
+its text occupies. A new message is opened on a fresh row whenever the last
+source row holds text, so two messages never share a row (a replay chunk
+carries no `messageId`, and a message opened without one adopts the first id
+it sees). The message ends when a `tool_call` arrives or a chunk
 carries another `messageId`; its rows then join `state.thinking_rows`, which
 `render.paint` takes as `opts.thinking`. `to_display` prefixes every display
 row those source rows emit with the activity bullet `▸` and lays
 `HermesThinking` (the quiet grey of D24) under it ahead of the row's own
 spans. The message still open when the turn ends — the `session/prompt` reply,
-`cancel`, an exiting agent, a replayed `user_message_chunk`, a completed
-`session/load` — is the turn's answer: its rows are never marked (D24).
+`cancel`, `restart`, an exiting agent, a replayed `user_message_chunk`, a
+completed `session/load`, the start of a new `send` — is the turn's answer:
+its rows are never marked (D24).
 
 The agent may call back into us: `fs/read_text_file`, `fs/write_text_file`,
 `session/request_permission`. Those are registered through `acp.on()`.
@@ -312,10 +316,15 @@ store and come back through `session/list`.
     the answer and demotes its rows to `thinking_rows` only when a tool call,
     another `messageId`, or (in a replay) the next turn shows it was interim
     text — and drops the open message unmarked at every end-of-turn path
-    (prompt reply, cancel, exit, replayed user chunk, completed load). A
-    review that flips the test to "mark the message now, unmark it when it
-    turns out to be the answer" would leave every answer dimmed whenever an
-    end path forgot to run.
+    (prompt reply, cancel, restart, exit, replayed user chunk, completed load,
+    the start of a new `send`). A review that flips the test to "mark the
+    message now, unmark it when it turns out to be the answer" would leave
+    every answer dimmed whenever an end path forgot to run. Rows are marked
+    whole, so two messages never share one: `message_open` breaks the line
+    when the last row holds text. A new `messageId` is taken as a new message
+    — a split answer would have its first half dimmed, which Hermes' allocator
+    never produces (it closes an id at a tool call, an interim message or the
+    end of the turn).
 
 ## Where the zero-dependency rule is enforced
 

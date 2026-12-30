@@ -100,6 +100,14 @@ end
 --- The message that ends the turn is the answer and stays plain (D24).
 local function message_open(mid)
   local count = vim.api.nvim_buf_line_count(S.src_buf)
+  -- A message never continues the previous message's last row: rows are
+  -- marked whole, so a row shared with the thinking would be dimmed even
+  -- where the answer was appended to it (D24).
+  local last = vim.api.nvim_buf_get_lines(S.src_buf, count - 1, count, false)[1]
+  if last ~= nil and last ~= "" then
+    push("")
+    count = count + 1
+  end
   S.msg = { id = mid, first = count, last = count }
 end
 

@@ -17,9 +17,14 @@ link `Comment`, an italic teal; SPEC R4 already said neutral grey).
 `messageId`, nil on a replay, and its 1-based source rows) and draws it as the
 answer while it streams; it demotes the rows to `state.thinking_rows` only
 when the stream shows the message was interim — a `tool_call` arrives, or a
-chunk carries another `messageId`. The message still open when the turn ends
-(prompt reply, cancel, exit, a replayed `user_message_chunk`, a completed
-`session/load`) is the answer and never marked. `render.to_display` takes the
+chunk carries another `messageId`. A new message always starts on a fresh
+source row (`message_open` breaks the line when the last one holds text), so
+the answer can never share a row with the thinking before it; a message whose
+first chunk had no `messageId` adopts the first id it sees rather than
+splitting in two (a replayed session has no ids at all). The message still
+open when the turn ends (prompt reply, cancel, exit, restart, a replayed
+`user_message_chunk`, a completed `session/load`, the start of a new send) is
+the answer and never marked. `render.to_display` takes the
 rows as `opts.thinking`, prefixes the activity bullet and lays the quiet grey
 under the row ahead of its own spans (a code chip or syntax colour inside
 thinking still wins its cells).
@@ -44,15 +49,23 @@ a restyle — the transcript would balloon with text the pane never showed);
 italic or background-band thinking (D16 found italic harder to scan; a band
 competes with the code chip's).
 **Cost / boundary:** a message is drawn as the answer while it streams and
-dims when a tool call or a new `messageId` follows it (one render). Thinking
+dims when a tool call or a new `messageId` follows it (one render). A new
+`messageId` is read as a new message: an agent that split one answer across
+two ids would see its first half dimmed, and Hermes' allocator closes an id
+only at a tool call, an interim message or the end of the turn, so a split
+answer is not a shape it produces. Thinking
 rows are source rows, so a re-render (including a `:HermesSource` view) never
 moves the mark; an edit that renumbered rows would, and nothing does that. On
 a replay there are no messageIds: a commentary message is only told from the
 answer because a tool call follows it. Inline code chips, syntax colours and
 list bullets inside thinking text keep their own colours — only the grey base
-is quieter. `Comment` absent from a scheme falls back to Normal-based grey as
-before; on a light canvas the grey moves toward the canvas (lighter), so it
-stays subdued.
+is quieter. The grey has no contrast floor: it moves 32% of the way from
+`Comment` to the canvas whatever `Comment` is, so a scheme whose `Comment` is
+already dim (One Dark's `#5c6370` on `#282c34`) puts activity text near
+1.8:1, while solarized-osaka vivid sits near 3.4:1. `Comment` absent from a
+scheme falls back to the Normal-based grey (the fallback now moves toward the
+canvas too); on a light canvas the grey moves toward the canvas (lighter), so
+it stays subdued.
 
 ## D23 — `<leader>cc` is per tab; `add_context` lets another buffer post a block
 

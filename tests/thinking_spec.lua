@@ -144,7 +144,31 @@ check("messageId: the answer stays plain",
   sline)
 
 --------------------------------------------------------------------------
--- 3. a replayed session (no messageIds): thinking still lands before the tool
+-- 3. two messages with no newline between them: the pane breaks the row, so
+--    the answer is not dimmed along with the thinking it follows
+--------------------------------------------------------------------------
+send("tight")
+vim.wait(2000, function() return display_find("Tight answer.") ~= nil end, 20)
+
+local tight_src = src_row("Tight thinking.")
+local tight_answer_src = src_row("Tight answer.")
+check("tight: the thinking and the answer are different source rows",
+  tight_src ~= nil and tight_answer_src ~= nil and tight_src ~= tight_answer_src,
+  tostring(tight_src) .. " vs " .. tostring(tight_answer_src))
+check("tight: the thinking row is thinking", tight_src and is_thinking_rows(tight_src), tight_src)
+check("tight: the answer row is not thinking",
+  tight_answer_src and not is_thinking_rows(tight_answer_src), tight_answer_src)
+local ti2, tline2 = display_find("Tight thinking.")
+local ai2, aline2 = display_find("Tight answer.")
+check("tight: the thinking line carries the activity bullet",
+  tline2 ~= nil and tline2:sub(1, #"▸ ") == "▸ ", tline2)
+check("tight: the thinking line is painted quiet",
+  ti2 ~= nil and groups_on(ti2)["HermesThinking"] == true)
+check("tight: the answer line is plain and bright",
+  aline2 == "Tight answer." and ai2 ~= nil and groups_on(ai2)["HermesThinking"] == nil, aline2)
+
+--------------------------------------------------------------------------
+-- 4. a replayed session (no messageIds): thinking still lands before the tool
 --    call, the replayed answer stays plain
 --------------------------------------------------------------------------
 chat.choose_session()

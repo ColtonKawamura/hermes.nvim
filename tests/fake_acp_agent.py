@@ -14,10 +14,11 @@ Env:
                       so a test can change it. Pages of 50, cursor = last id.
   FAKE_ACP_TOOL=1     a prompt emits a tool call with a declared location
   FAKE_ACP_THINKING=1 a prompt emits the model's thinking as interim message text
-                      before a tool call (first prompt) or before a second message
-                      with another messageId (second prompt); a replayed session
-                      gets a thinking message before its tool call. The turn's
-                      last message is the answer ("...answer..."/"ok" stays off).
+                      before a tool call (first prompt), before a second message
+                      with another messageId (second prompt), or with no leading
+                      newline at all (third prompt); a replayed session gets a
+                      thinking message before its tool call. The turn's last
+                      message is the answer ("ok" is not sent).
   FAKE_ACP_STALE=1    a prompt also emits a chunk for a session id that is not
                       the active one (a client that does not filter shows it)
   FAKE_ACP_ECHO=1     a prompt also emits a user_message_chunk for the active
@@ -222,11 +223,17 @@ for raw in sys.stdin:
                 update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "tc1",
                              "status": "completed"})
                 answer = "\n\nThe answer is 42."
-            else:
+            elif prompt_count == 2:
                 # interim text followed by another messageId, no tool call between
                 update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "m-think-2",
                              "content": {"type": "text", "text": "\n\nOne more look first."}})
                 answer = "\n\nSecond answer."
+            else:
+                # two messages with NO leading newline: the pane has to break the
+                # row itself or the answer would share the thinking's row
+                update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "m-think-3",
+                             "content": {"type": "text", "text": "Tight thinking."}})
+                answer = "Tight answer."
             update(sid, {"sessionUpdate": "agent_message_chunk",
                          "messageId": "m-answer-%d" % prompt_count,
                          "content": {"type": "text", "text": answer}})
