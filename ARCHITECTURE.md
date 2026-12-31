@@ -12,6 +12,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 | `project.lua` | which project a buffer belongs to: walk up to the nearest marker, fall back to Neovim's cwd |
 | `chat.lua` | the buffers and windows, conversation state, streaming, tool-call lines, keymaps, file/approval handlers, the project winbar, context blocks (`add_selection` / `add_context`) |
 | `picker.lua` | a floating list window (the session picker): pure Neovim primitives, returns the chosen item |
+| `slash.lua` | the `/` menu of the input box: parsing the line, matching, the float, the borrowed keys. What a command does is in `chat.lua` (`COMMANDS`) |
 | `render.lua` | markdown source → **display lines**, highlight spans and file links (headings, emphasis, lists, quotes, rules, code frames, fenced call sites, math, pipe tables); the pane's highlight groups, two of them computed from the scheme |
 | `syntax.lua` | code highlighting: a treesitter parser when one is installed (string parser + `highlights` query), else Neovim's bundled `syntax/` files via `synID()` |
 | `latex.lua` | LaTeX → 2D Unicode box art (pure Lua layout engine); the fallback |
@@ -22,7 +23,7 @@ is just Lua files on the runtimepath: there is nothing to install or compile.
 ## Data flow
 
 ```
-input buffer ──<CR>──> chat.send()
+input buffer ──<CR>──> chat.send() ── slash.submit(): a command? run it, done
                          │
                          ├─ hidden source buffer: "## You" + text
                          └─ acp.request("session/prompt")
@@ -154,6 +155,39 @@ store and come back through `session/list`.
   holds `S.loading` until its reply, so the picker refuses too).
 - Empty sessions (no messages) are omitted by `session/list`; a brand-new
   session appears in the picker after its first prompt.
+
+## Slash commands
+
+`slash.lua` follows the box's cursor line on every `TextChangedI` and shows one
+of three things in a float that never takes focus: the commands matching a
+partial name, the choices of a command that has some (`choices(done)`, asked for
+once per visit and narrowed locally), or what a command wants typed after it
+(`arg`). It knows no command. `chat.lua` hands it `commands()`: the `COMMANDS`
+table — the same functions the keys and `:Hermes…` commands call — then the
+agent's.
+
+- **The agent's list** comes as `available_commands_update` right behind the
+  `session/new` or `session/load` reply, so it is read before that reply's
+  scheduled callback has made the session active. `acp.lua` therefore keeps it
+  per session id in `dispatch`, ahead of the active-session filter (invariant
+  20). An agent command is sent as a normal turn, alone.
+- **The pane's names win a clash.** The agent's own `/model` or `/reset` would
+  change the session behind the header, the remembered model and the transcript:
+  the pane reads no update that reports either. `/steer` and `/queue` are left
+  out: they act on a running turn, and the pane sends nothing during one.
+- **`/rename`** has no ACP method, so it goes out as the agent's `/title` (or
+  `/rename`). `S.quiet` collects the answer meanwhile, for a notice instead of a
+  turn.
+- **Keys are borrowed, not owned.** The menu's insert-mode keys are mapped when
+  it opens; the buffer-local mappings they cover are kept (`maparg`) and put
+  back (`mapset`) when it closes. `vim.b.completion = false`, which completion
+  plugins read as "not here", holds their popup off meanwhile and is restored at
+  the next typed character — not at close, because emptying the command's line is
+  a text change too.
+- **A key can outrun `TextChangedI`.** Keys that arrive together (a lagging
+  terminal, a paste) run their mappings before the event for the text ahead of
+  them, so each borrowed key compares `changedtick` first and brings the menu up
+  to date; if that closes it, the key is fed again for its owner.
 
 ## Invariants (each one is a bug that already happened once)
 

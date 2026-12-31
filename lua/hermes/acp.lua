@@ -31,6 +31,9 @@ M.cwd = nil
 M.command = nil
 M.models = nil              -- { available = { {modelId,name,description}, … }, current = "<id>" }
 
+local commands = {}         -- session id -> the slash commands the agent advertised for it
+local last_commands = nil   -- the newest of those lists, whichever session it was for
+
 local DEFAULT_COMMAND = { "hermes", "acp" }
 
 local config = {}
@@ -138,6 +141,16 @@ local function dispatch(msg)
     if msg.method == "session/update" then
       local params = msg.params or {}
       local u = params.update
+      -- Kept here, by session, and not left to the filter below: the list
+      -- follows the session/new reply so closely that it is read before that
+      -- reply's callback has made the session the active one.
+      if type(u) == "table" and u.sessionUpdate == "available_commands_update"
+          and type(u.availableCommands) == "table" then
+        last_commands = vim.tbl_filter(function(c)
+          return type(c) == "table" and type(c.name) == "string"
+        end, u.availableCommands)
+        commands[params.sessionId or ""] = last_commands
+      end
       -- The process can hold several sessions; an update belongs in the pane
       -- only when it is for the session the pane is showing (D22).
       if u and update_sink and (params.sessionId == nil or params.sessionId == M.session_id) then
@@ -229,6 +242,7 @@ function M.start(opts, on_ready, on_error)
   M.cwd = opts.cwd or vim.fn.getcwd()
   M.state = "starting"
   out_buf = ""
+  commands = {} -- keyed by the sessions of the process that is gone
 
   stdin_pipe = uv.new_pipe(false)
   stdout_pipe = uv.new_pipe(false)
@@ -428,6 +442,13 @@ function M.set_model(model_id, cb)
     end
     if cb then cb(res, err) end
   end)
+end
+
+--- The slash commands the agent advertised for the active session. Before that
+--- session has said (or while no agent runs) it is the last list this agent
+--- sent, and nil when it never sent one.
+function M.available_commands()
+  return commands[M.session_id or ""] or last_commands
 end
 
 function M.cancel()

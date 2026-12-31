@@ -10,8 +10,9 @@ CONTENTS                                                    *hermes-contents*
   5. The project the chat is in ......................... |hermes-project|
   6. Switching models ................................... |hermes-models|
   7. Sessions ......................................... |hermes-sessions|
-  8. Zero dependencies ..................................... |hermes-zero|
-  9. Troubleshooting ................................ |hermes-troubleshoot|
+  8. Slash commands ...................................... |hermes-slash|
+  9. Zero dependencies ..................................... |hermes-zero|
+ 10. Troubleshooting ................................ |hermes-troubleshoot|
 
 ==============================================================================
 1. REQUIREMENTS                                         *hermes-requirements*
@@ -111,7 +112,8 @@ neither dimmed nor bulleted.
 
 Inside the pane:
 
-  `<CR>`        send the input
+  `<CR>`        send the input, or run the slash command on the cursor's line
+  `/`           at the start of a line: list the commands (|hermes-slash|)
   `<S-CR>`      newline instead of sending (`<C-j>` also works)
   `<Tab>`       cycle input -> transcript -> code window (leaves insert mode; so does clicking into the transcript)
   `<Esc>`       leave the input for the code window
@@ -193,7 +195,42 @@ anything; `j`/`k` (and the arrow keys, C-n, C-p) move.
 - Both keys come from |hermes-setup|; `false` leaves them unbound.
 
 ==============================================================================
-8. ZERO DEPENDENCIES                                           *hermes-zero*
+8. SLASH COMMANDS                                             *hermes-slash*
+
+Type `/` at the start of a line in the input box and the commands are listed
+above it. Keep typing to narrow the list, or move through it:
+
+  `<Up>` `<Down>`   move, wrapping at the ends (`<C-p>` and `<C-n>` too)
+  `<Tab>`         complete the selected command, or pick the selected choice
+  `<CR>`          run it
+  `<Esc>`         close the list and stay in the box
+
+  `/model`          switch the model (|hermes-models|)
+  `/session`        open another session (|hermes-sessions|); also `/resume`
+  `/new`            start a new session; also `/clear`, `/reset`
+  `/rename` {name}  rename this session; also `/title`
+  `/restart`        like |:HermesRestart|
+  `/help`           list every command in the transcript
+  `/exit`           close the pane; also `/quit`
+
+`/model` and `/session` list their choices in the same place, the current one
+ticked. Typing narrows those too: by title or name first, then by project,
+date or provider.
+
+The commands your agent offers follow the pane's own once it has started; with
+`hermes acp` those are `/tools`, `/context`, `/compress`, `/usage`, `/status`,
+`/version`, `/undo` and `/retry`. Each is sent as a message of its own.
+
+- Only the line the cursor is on is a command. A draft or a context block in
+  the same box is not sent, and is still there afterwards.
+- A path, or a `/word` that is no command, is sent like any other text.
+- While the agent is answering, only `/restart` and `/exit` run.
+- `/rename` needs an agent that offers `/title` or `/rename`.
+- A completion plugin's popup stays away while the list is open, if the plugin
+  honours `vim.b.completion = false` (blink.cmp does).
+
+==============================================================================
+9. ZERO DEPENDENCIES                                           *hermes-zero*
 
 `lua/hermes/` may `require` only its own modules, may use only Neovim's own
 runtime (`vim.*`, `vim.uv`, `vim.json`, the bundled `syntax/` files and
@@ -203,7 +240,7 @@ extmarks), and may spawn exactly one process: the configured agent command.
 headless specs.
 
 ==============================================================================
-9. TROUBLESHOOTING                                     *hermes-troubleshoot*
+10. TROUBLESHOOTING                                    *hermes-troubleshoot*
 
 "Nope, it does not start"     |:HermesLog| shows the agent's stderr, and the
                              transcript shows the error.

@@ -2,6 +2,33 @@
 
 Newest first. Each entry: what was chosen, why, and what was rejected.
 
+## D26 — A `/` menu in the input box: the pane's commands first, then the agent's
+
+**Decision:** typing `/` at the start of a line opens a list above the box that
+typing narrows (`slash.lua`). The pane's own commands come first and win a clash
+of names; what the agent advertises over ACP (`available_commands_update`)
+follows. Only the cursor's line is a command, and running it leaves the rest of
+the box alone. `/model` and `/session` list their choices in the same menu.
+**Why:** Colton, 2026-12-31 — "starting to type "/" brings up a command list
+menu that I can cycle through to select from or I cfan keep typign and narrows
+down", like the Copilot CLI. His screenshot had `/model` typed under a context
+block, so the command is the line and not the whole box. Read from Hermes Agent
+1.1.1: it advertises 14 commands, none of which lists or opens sessions; its own
+`/model` reports the switch only as a `config_option_update`, which the pane
+does not read; and it renames a session only through `/title`.
+**Rejected:** a source for the user's completion plugin (no menu for anyone
+without that plugin, R1); Neovim's own completion popup (`complete()`: one
+popup, shared with whatever completion plugin runs, and it works by inserting
+the pick into the line, where a session title does not belong); sending every
+`/word` to the agent (the header and the remembered pick would miss a model
+switch); reusing `picker.lua` (it takes focus, so typing could not narrow it);
+offering `/steer` and `/queue` (they act on a running turn, and the pane sends
+nothing during one).
+**Cost / boundary:** while the menu is open it borrows nine insert-mode keys in
+the input box. A message whose cursor line happens to start with a command's
+name is taken for that command. `/undo` and `/retry` change the agent's history,
+not the turns already drawn in the transcript.
+
 ## D25 — A tool line is drawn like every other tool line; only C-l opens it
 
 **Decision:** a tool line whose `tool_call.locations` resolves to a file is

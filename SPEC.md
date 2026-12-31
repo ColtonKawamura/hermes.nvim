@@ -27,8 +27,9 @@ is spawned.
 
 - A vertical split pinned to the right, full height, ~34% of the width.
 - Transcript on top, a 6-line input box pinned at the bottom.
-- In the input box `<CR>` sends the message; `<S-CR>` (Shift+Enter) and `<C-j>`
-  start a new line without sending it.
+- In the input box `<CR>` sends the message, or runs the slash command on the
+  cursor's line (R15); `<S-CR>` (Shift+Enter) and `<C-j>` start a new line
+  without sending it.
 - The cursor moves between input, transcript and the code window without
   leaving the keyboard: `<Tab>` cycles, `<Esc>` in the input returns to code.
   Leaving the input box ends insert mode, because the transcript's keys are
@@ -161,8 +162,9 @@ appear in the code.
 
 The plugin must not change any mapping or option the user did not configure,
 must not slow startup measurably, and must not spawn the agent until the first
-message is sent. (An explicit `<leader>cm` counts as an explicit request and
-may start the agent to read the model list; nothing is sent to the model.)
+message is sent. (An explicit `<leader>cm`, `/model` or `/session` counts as an
+explicit request and may start the agent to read the list; nothing is sent to
+the model. Opening the `/` menu does not start it.)
 
 ## R12 — Model switching
 
@@ -209,3 +211,25 @@ may start the agent to read the model list; nothing is sent to the model.)
   while a turn is running.
 - A new session re-applies the model the user picked earlier in this Neovim
   session (R12).
+
+## R15 — Slash commands
+
+- Typing `/` at the start of a line in the input box lists the commands above
+  the box. Typing on narrows the list. The arrows (or `<C-n>` / `<C-p>`) cycle
+  through it, `<Tab>` completes, `<CR>` runs, `<Esc>` closes the list and leaves
+  the cursor in the box.
+- The pane's own commands are `/model`, `/session`, `/new`, `/rename`,
+  `/restart`, `/help` and `/exit`; the names other tools give them (`/resume`,
+  `/clear`, `/title`, `/quit`, …) find them too. The commands the agent
+  advertises over ACP are listed after them.
+- `/model` and `/session` show their choices in the same list, narrowed by
+  typing, with the current one ticked.
+- Only the line under the cursor is a command. The rest of the box — a draft, a
+  context block — is neither sent nor changed when it runs.
+- A line that is not a command (a path, an unknown `/word`) is an ordinary
+  message.
+- A command that cannot run now is refused with the reason, and its line stays
+  in the box: everything but `/restart` and `/exit` while a turn is running, a
+  rename before there is a session.
+- The menu takes keys only in the input box and only while it is open; whatever
+  another plugin had on them there works again when it closes.

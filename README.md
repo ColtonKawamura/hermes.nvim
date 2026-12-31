@@ -52,6 +52,8 @@ require("hermes").setup({
     send_selection = { "<leader>cd", "<leader>cA" },
     cancel = "<leader>cC",
     model = "<leader>cm",
+    new_session = "<leader>cn",
+    sessions = "<leader>cs",
     open_link = "<C-l>",   -- transcript: open the file link under the cursor
   },
 
@@ -73,17 +75,42 @@ require("hermes").setup({
 | `<leader>cd` / `<leader>cA` | visual: put the selection in the input as context |
 | `<leader>cC` | stop the agent mid-answer |
 | `<leader>cm` | pick the model for this chat |
+| `<leader>cn` | start a new session |
+| `<leader>cs` | open a stored session |
 | `<C-l>` | transcript: open the file link under the cursor |
 | `:Hermes` | toggle the pane |
 | `:HermesSource` | show the markdown behind the rendered transcript |
 | `:HermesLog` | the agent's stderr, for when something goes wrong |
 | `:HermesModel` | switch the model for this chat |
+| `:HermesNew` | start a new session |
+| `:HermesSessions` | open a stored session |
 | `:HermesRestart` | stop the agent; the next message starts a new chat |
 
-In the pane: `<CR>` sends, `<S-CR>`/`<C-j>` inserts a newline, `<Tab>` cycles
+In the pane: `/` lists the slash commands (below), `<CR>` sends,
+`<S-CR>`/`<C-j>` inserts a newline, `<Tab>` cycles
 input → transcript → code (and leaves insert mode on the way out, so the
 transcript's keys work; clicking into the transcript does the same), `<Esc>` in the input returns to the code window,
 `<C-c>` stops the agent.
+
+## Slash commands
+
+Type `/` at the start of a line in the input box: the commands are listed above
+it. Keep typing to narrow the list, or move with the arrows; `<Tab>` completes,
+`<CR>` runs, `<Esc>` closes the list.
+
+| Command | Does |
+|---|---|
+| `/model` | switch the model: the list opens in the same place, narrowed by typing |
+| `/session` (`/resume`) | open another session, picked the same way |
+| `/new` (`/clear`) | start a new session |
+| `/rename <name>` (`/title`) | rename this session |
+| `/restart` | stop the agent; the next message starts a new chat |
+| `/help` | list every command |
+| `/exit` (`/quit`) | close the pane |
+
+The commands your agent advertises (for `hermes acp`: `/context`, `/usage`,
+`/compress`, `/undo`, …) are listed after these. Only the line under the cursor
+is a command, so a draft or a context block in the box is left alone.
 
 ## File links
 
@@ -155,6 +182,7 @@ the `hermes` CLI) is yours to install, and it is what needs a model.
 |---|---|
 | `lua/hermes/acp.lua` | process + JSON-RPC 2.0 over stdio |
 | `lua/hermes/chat.lua` | buffers, windows, streaming, tool lines, approvals |
+| `lua/hermes/slash.lua` | the `/` command menu of the input box |
 | `lua/hermes/project.lua` | which project a buffer belongs to |
 | `lua/hermes/render.lua` | markdown → display lines + highlight spans |
 | `lua/hermes/syntax.lua` | code highlighting from Neovim's bundled syntax files |

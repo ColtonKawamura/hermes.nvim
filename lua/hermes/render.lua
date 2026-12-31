@@ -193,6 +193,11 @@ function M.define_highlights()
   set("HermesProjectWarn", { link = first_existing({ "DiagnosticWarn" }, "WarningMsg") })
   set("HermesModel", { link = first_existing({ "Special" }, "Special") })
   set("HermesError", { link = first_existing({ "DiagnosticError" }, "ErrorMsg") })
+  -- the "/" menu looks like the editor's own completion menu
+  set("HermesMenu", { link = "Pmenu" })
+  set("HermesMenuSel", { link = "PmenuSel" })
+  set("HermesMenuBorder", { link = "Pmenu" })
+  set("HermesMenuDetail", { fg = comment and comment.fg or nil, italic = false })
 
   -- The chip and the quiet grey are computed *from* the colorscheme, so a
   -- colorscheme change has to recompute them (a link would have followed it

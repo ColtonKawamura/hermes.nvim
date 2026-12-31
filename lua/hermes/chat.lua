@@ -11,6 +11,7 @@ local acp = require("hermes.acp")
 local render = require("hermes.render")
 local project = require("hermes.project")
 local picker = require("hermes.picker")
+local slash = require("hermes.slash")
 
 local uv = vim.uv
 
@@ -18,6 +19,7 @@ local S = {
   open = false,
   busy = false,
   loading = false,      -- a loaded session's transcript is replaying
+  quiet = nil,          -- the agent's words while a request the transcript does not show runs
   chat_buf = nil,
   input_buf = nil,
   chat_win = nil,
@@ -552,7 +554,12 @@ end
 
 local function handle_update(u)
   local kind = u.sessionUpdate or ""
-  if kind == "user_message_chunk" then
+  if S.quiet then
+    -- a request made behind the transcript (/rename): its answer is a notice
+    local text = kind == "agent_message_chunk" and u.content and u.content.text
+    if text then S.quiet[#S.quiet + 1] = text end
+
+  elseif kind == "user_message_chunk" then
     -- session/load replays the user's own turns as these chunks; a live
     -- session/prompt echoes the text locally in send(). Render them only
     -- while a load is replaying, so an agent that also sent them on a live
@@ -653,15 +660,15 @@ local function with_model(fn)
   end)
 end
 
---- Send whatever is in the input box to the agent.
-function M.send()
-  if S.busy or S.loading then
-    vim.notify("hermes: still working — <C-c> in the chat to stop", vim.log.levels.WARN)
-    return
-  end
-  local text = input_text()
-  if text == "" then return end
-  clear_input()
+--- True (and says so) while a turn or a session replay is running.
+local function working()
+  if not (S.busy or S.loading) then return false end
+  vim.notify("hermes: still working — <C-c> in the chat to stop", vim.log.levels.WARN)
+  return true
+end
+
+--- Send `text` to the agent as the user's next turn.
+local function send_text(text)
   M.open({ insert = false })
   message_close(false) -- a turn that ended without its reply left nothing open
 
@@ -716,8 +723,19 @@ function M.send()
   end
 end
 
+--- <CR> in the input box: run the slash command on the cursor's line when
+--- there is one, else send everything in the box to the agent.
+function M.send()
+  if slash.submit() then return end
+  if working() then return end
+  local text = input_text()
+  if text == "" then return end
+  clear_input()
+  send_text(text)
+end
+
 function M.cancel()
-  if not S.busy then return end
+  if not S.busy or S.quiet then return end -- a rename is over before a stop could land
   acp.cancel()
   S.busy = false
   message_close(false)
@@ -731,11 +749,19 @@ function M.restart()
   acp.stop()
   S.busy = false
   S.loading = false
+  S.quiet = nil
   message_close(false)
   S.pinned = nil
   project.clear_cache()
   refresh_project()
   return S.project
+end
+
+--- :HermesRestart and /restart: restart, and say where the next chat starts.
+function M.restart_and_tell()
+  local p = M.restart()
+  vim.notify(("hermes: new chat — the next message starts in %s (%s)")
+    :format(p and p.name or "?", p and p.root or "?"), vim.log.levels.INFO)
 end
 
 --- Start a new chat session in the project the code window is in now.
@@ -828,76 +854,59 @@ local function format_when(iso)
   return os.date("%Y-%m-%d %H:%M", epoch)
 end
 
---- Reopen a stored session (ACP `session/list` -> `session/load`).
---- Lists every project's sessions, newest first, walking the pages; the
---- chosen session's replayed transcript streams into the pane.
-function M.choose_session()
-  if S.busy or S.loading then
-    vim.notify("hermes: still working — wait a moment before switching sessions", vim.log.levels.WARN)
-    return
+--- What a session is shown as in a list: its title, project and local time.
+local function session_row(s)
+  local title = (type(s.title) == "string" and s.title ~= "") and s.title or "(untitled)"
+  return title, type(s.cwd) == "string" and project.display(s.cwd) or "", format_when(s.updatedAt)
+end
+
+--- Make a stored session the pane's (ACP `session/load`); its replayed
+--- transcript streams in. `stay` leaves the cursor in the input box instead of
+--- moving it to the transcript.
+local function open_session(choice, stay)
+  local sid = choice.sessionId
+  if type(sid) ~= "string" or sid == "" then return end
+  local cwd = (type(choice.cwd) == "string" and choice.cwd ~= "") and choice.cwd or vim.fn.getcwd()
+  local title = (type(choice.title) == "string" and choice.title ~= "") and choice.title or sid
+  local name = vim.fn.fnamemodify(cwd, ":t")
+  if name == "" then name = cwd end
+
+  local prev_pinned = S.pinned
+  M.open({ insert = false })
+  clear_transcript()
+  S.loading = true
+  S.pinned = { root = cwd, name = name }
+  refresh_project()
+  if not stay and S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
+    pcall(vim.api.nvim_set_current_win, S.chat_win)
   end
+  acp.load_session(sid, cwd, function()
+    S.loading = false
+    S.current_block = nil
+    -- the replay ended on that turn's answer: it stays plain (D24)
+    message_close(false)
+    refresh_project()
+    schedule_render(0)
+  end, function(err)
+    S.loading = false
+    S.pinned = prev_pinned
+    refresh_project()
+    local message = type(err) == "table" and err.message or err
+    local detail = type(err) == "table" and type(err.data) == "table" and err.data.details or nil
+    push("")
+    push(("**could not open %s:** %s%s"):format(
+      title, tostring(message or "error"),
+      (detail and detail ~= "") and (" (" .. tostring(detail) .. ")") or ""))
+    schedule_render(0)
+  end)
+end
+
+--- Every stored session of every project, newest first: `done(sessions)` once
+--- the last page of `session/list` is in, or `failed(why)`.
+local function list_sessions(done, failed)
   if acp.state == "starting" or acp.state == "loading" then
     -- session/list must not go out before initialize (or a replay) finishes
-    vim.notify("hermes: the agent is busy — try again in a moment", vim.log.levels.WARN)
-    return
-  end
-
-  local function load_choice(choice)
-    if not choice then return end
-    local sid = choice.sessionId
-    if type(sid) ~= "string" or sid == "" then return end
-    local cwd = (type(choice.cwd) == "string" and choice.cwd ~= "") and choice.cwd or vim.fn.getcwd()
-    local title = (type(choice.title) == "string" and choice.title ~= "") and choice.title or sid
-    local name = vim.fn.fnamemodify(cwd, ":t")
-    if name == "" then name = cwd end
-
-    local prev_pinned = S.pinned
-    M.open({ insert = false })
-    clear_transcript()
-    S.loading = true
-    S.pinned = { root = cwd, name = name }
-    refresh_project()
-    if S.chat_win and vim.api.nvim_win_is_valid(S.chat_win) then
-      pcall(vim.api.nvim_set_current_win, S.chat_win)
-    end
-    acp.load_session(sid, cwd, function()
-      S.loading = false
-      S.current_block = nil
-      -- the replay ended on that turn's answer: it stays plain (D24)
-      message_close(false)
-      refresh_project()
-      schedule_render(0)
-    end, function(err)
-      S.loading = false
-      S.pinned = prev_pinned
-      refresh_project()
-      local message = type(err) == "table" and err.message or err
-      local detail = type(err) == "table" and type(err.data) == "table" and err.data.details or nil
-      push("")
-      push(("**could not open %s:** %s%s"):format(
-        title, tostring(message or "error"),
-        (detail and detail ~= "") and (" (" .. tostring(detail) .. ")") or ""))
-      schedule_render(0)
-    end)
-  end
-
-  local function show(sessions)
-    if #sessions == 0 then
-      vim.notify("hermes: the agent has no sessions yet", vim.log.levels.INFO)
-      return
-    end
-    local current = acp.session_id
-    picker.open(sessions, {
-      title = " Hermes sessions ",
-      format = function(s)
-        local mark = (s.sessionId == current) and "✓ " or "  "
-        local title = (type(s.title) == "string" and s.title ~= "") and s.title or "(untitled)"
-        local cwd = type(s.cwd) == "string" and project.display(s.cwd) or ""
-        local when = format_when(s.updatedAt)
-        return ("%s%s  %s  %s"):format(mark, title, cwd, when)
-      end,
-      on_choice = load_choice,
-    })
+    return failed("the agent is busy — try again in a moment", vim.log.levels.WARN)
   end
 
   local MAX_PAGES = 200 -- safety stop for a server whose cursor never ends
@@ -906,9 +915,7 @@ function M.choose_session()
     if cursor then params.cursor = cursor end
     acp.list_sessions(params, function(res, err)
       if err then
-        vim.notify("hermes: could not list sessions: " .. tostring(err.message or err.code),
-          vim.log.levels.ERROR)
-        return
+        return failed("could not list sessions: " .. tostring(err.message or err.code))
       end
       for _, s in ipairs((res and res.sessions) or {}) do acc[#acc + 1] = s end
       local next_cursor = res and res.nextCursor
@@ -923,7 +930,7 @@ function M.choose_session()
           vim.notify(("hermes: showing the first %d sessions — the list has more"):format(#acc),
             vim.log.levels.WARN)
         end
-        show(acc)
+        done(acc)
       end
     end)
   end
@@ -936,34 +943,87 @@ function M.choose_session()
     refresh_project()
     acp.start({ cwd = S.pinned.root }, function()
       fetch(nil, {}, {}, 0)
-    end, function(msg)
-      vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
-    end)
+    end, failed)
   else
     fetch(nil, {}, {}, 0)
   end
 end
 
---- Pick the model for this chat (ACP `session/set_model`).
---- Opens the agent first when there is no session yet: the model list comes
---- from `session/new`, and no prompt is sent, so this costs no tokens.
+--- Pick a stored session in a floating list and open it.
+function M.choose_session()
+  if S.busy or S.loading then
+    vim.notify("hermes: still working — wait a moment before switching sessions", vim.log.levels.WARN)
+    return
+  end
+  list_sessions(function(sessions)
+    if #sessions == 0 then
+      vim.notify("hermes: the agent has no sessions yet", vim.log.levels.INFO)
+      return
+    end
+    local current = acp.session_id
+    picker.open(sessions, {
+      title = " Hermes sessions ",
+      format = function(s)
+        local title, cwd, when = session_row(s)
+        return ("%s%s  %s  %s"):format(s.sessionId == current and "✓ " or "  ", title, cwd, when)
+      end,
+      on_choice = function(choice)
+        if choice then open_session(choice) end
+      end,
+    })
+  end, function(why, level)
+    vim.notify("hermes: " .. tostring(why), level or vim.log.levels.ERROR)
+  end)
+end
+
+--- The models the agent can run, by name: `done(models, current_id)` or
+--- `failed(why)`. Opens the agent first when there is no session yet: the list
+--- comes from `session/new`, and no prompt is sent, so this costs no tokens.
+local function list_models(done, failed)
+  local function hand_over()
+    local state = acp.models
+    local models = (state and state.available) or {}
+    if #models == 0 then return failed("the agent reported no models", vim.log.levels.WARN) end
+    table.sort(models, function(a, b)
+      return tostring(a.name or a.modelId) < tostring(b.name or b.modelId)
+    end)
+    done(models, state.current)
+  end
+
+  if acp.state == "session" then return hand_over() end
+  if acp.state == "starting" or acp.state == "loading" then
+    return failed("the agent is busy — try again in a moment", vim.log.levels.WARN)
+  end
+  S.project = project_now()
+  S.pinned = { root = S.project.root, name = S.project.name }
+  refresh_project()
+  -- the remembered pick is applied first, so the list opens on the model the
+  -- chat is really on, not on the agent's default
+  acp.start({ cwd = S.pinned.root }, function() with_model(hand_over) end, failed)
+end
+
+--- Switch this chat to `choice` (ACP `session/set_model`) and remember it.
+local function switch_model(choice)
+  acp.set_model(choice.modelId, function(_, err)
+    if err then
+      local detail = type(err.data) == "table" and err.data.details or nil
+      vim.notify("hermes: model switch failed: " .. tostring(err.message or "error")
+        .. (detail and (" (" .. tostring(detail) .. ")") or ""), vim.log.levels.ERROR)
+      return
+    end
+    S.model_id = choice.modelId
+    refresh_project()
+    vim.notify("hermes: model " .. tostring(choice.name or choice.modelId), vim.log.levels.INFO)
+  end)
+end
+
+--- Pick the model for this chat.
 function M.choose_model()
   if S.busy then
     vim.notify("hermes: still working — wait or <C-c> before switching models", vim.log.levels.WARN)
     return
   end
-
-  local function pick()
-    local state = acp.models
-    local models = (state and state.available) or {}
-    if #models == 0 then
-      vim.notify("hermes: the agent reported no models", vim.log.levels.WARN)
-      return
-    end
-    table.sort(models, function(a, b)
-      return tostring(a.name or a.modelId) < tostring(b.name or b.modelId)
-    end)
-    local current = state.current
+  list_models(function(models, current)
     vim.ui.select(models, {
       prompt = "Model",
       format_item = function(m)
@@ -972,34 +1032,166 @@ function M.choose_model()
         return label
       end,
     }, function(choice)
-      if not choice then return end
-      acp.set_model(choice.modelId, function(_, err)
-        if err then
-          local detail = type(err.data) == "table" and err.data.details or nil
-          vim.notify("hermes: model switch failed: " .. tostring(err.message or "error")
-            .. (detail and (" (" .. tostring(detail) .. ")") or ""), vim.log.levels.ERROR)
-          return
-        end
-        S.model_id = choice.modelId
-        refresh_project()
-        vim.notify("hermes: model " .. tostring(choice.name or choice.modelId), vim.log.levels.INFO)
-      end)
+      if choice then switch_model(choice) end
     end)
-  end
-
-  if acp.state == "session" then
-    pick()
-    return
-  end
-
-  S.project = project_now()
-  S.pinned = { root = S.project.root, name = S.project.name }
-  refresh_project()
-  -- the remembered pick is applied first, so the picker opens on the model the
-  -- chat is really on, not on the agent's default
-  acp.start({ cwd = S.pinned.root }, function() with_model(pick) end, function(msg)
-    vim.notify("hermes: " .. tostring(msg), vim.log.levels.ERROR)
+  end, function(why, level)
+    vim.notify("hermes: " .. tostring(why), level or vim.log.levels.ERROR)
   end)
+end
+
+--------------------------------------------------------------------------
+-- slash commands: what the "/" menu of the input box offers
+--------------------------------------------------------------------------
+
+--- Rename the session. ACP has no method for it, so the request goes out as
+--- the agent's own rename command; its answer is a notice, not a turn.
+local function rename_session(title)
+  if title == "" then
+    vim.notify("hermes: type the new name after /rename", vim.log.levels.WARN)
+    return false
+  end
+  if acp.state ~= "session" then
+    vim.notify("hermes: no session to rename yet — send a message first", vim.log.levels.WARN)
+    return false
+  end
+  local offered = acp.available_commands() or {}
+  local verb = (slash.find(offered, "title") or slash.find(offered, "rename") or {}).name
+  if not verb then
+    vim.notify("hermes: this agent cannot rename a session", vim.log.levels.WARN)
+    return false
+  end
+  S.busy, S.quiet = true, {}
+  acp.request("session/prompt", {
+    sessionId = acp.session_id,
+    prompt = { { type = "text", text = ("/%s %s"):format(verb, title) } },
+  }, function(_, err)
+    local said = vim.trim(table.concat(S.quiet or {}))
+    S.busy, S.quiet = false, nil
+    if err then
+      vim.notify("hermes: could not rename the session: " .. tostring(err.message or err.code),
+        vim.log.levels.ERROR)
+    else
+      vim.notify("hermes: " .. (said ~= "" and said or ("session renamed to " .. title)), vim.log.levels.INFO)
+    end
+  end)
+end
+
+local commands -- defined below; /help lists it
+
+--- Print the commands and the box's keys into the transcript. Nothing is sent.
+local function show_help()
+  local lines = { "", "**Commands** — type `/`, then keep typing to narrow the list", "" }
+  for _, c in ipairs(commands()) do
+    local also = {}
+    for _, a in ipairs(c.aliases or {}) do also[#also + 1] = "/" .. a end
+    lines[#lines + 1] = ("- **/%s**%s — %s%s"):format(c.name, c.arg and (" " .. c.arg) or "", c.desc,
+      #also > 0 and (" (also " .. table.concat(also, ", ") .. ")") or "")
+  end
+  vim.list_extend(lines, {
+    "",
+    "**In the list** — Up/Down or C-n/C-p move, Tab completes, Enter runs, Esc closes",
+    "",
+  })
+  push(lines)
+  schedule_render(0)
+end
+
+--- The pane's own commands. `idle` ones are refused while a turn is running.
+local COMMANDS = {
+  {
+    name = "model", aliases = { "models" }, desc = "Switch the model", idle = true,
+    choices = function(done)
+      list_models(function(models, current)
+        local rows = {}
+        for _, m in ipairs(models) do
+          -- "Provider: Local • current" -> "Local": the marker was true when
+          -- the session started, the tick is what is true now
+          local about = type(m.description) == "string" and m.description or ""
+          about = about:gsub("%s*•%s*current$", ""):gsub("^Provider:%s*", "")
+          rows[#rows + 1] = {
+            label = tostring(m.name or m.modelId), detail = about,
+            search = m.modelId, current = m.modelId == current, value = m,
+          }
+        end
+        done(rows)
+      end, function(why) done(nil, why) end)
+    end,
+    run = function(_, choice) switch_model(choice) end,
+  },
+  {
+    name = "session", aliases = { "sessions", "resume", "continue" }, desc = "Open another session", idle = true,
+    choices = function(done)
+      list_sessions(function(sessions)
+        local rows = {}
+        for _, s in ipairs(sessions) do
+          local title, cwd, when = session_row(s)
+          rows[#rows + 1] = {
+            -- the time first: it lines up, and a long path is what gets cut
+            label = title, detail = when .. "  " .. cwd, current = s.sessionId == acp.session_id, value = s,
+          }
+        end
+        done(#rows > 0 and rows or nil, "the agent has no sessions yet")
+      end, function(why) done(nil, why) end)
+    end,
+    run = function(_, choice) open_session(choice, true) end,
+  },
+  {
+    name = "new", aliases = { "clear", "reset" }, desc = "Start a new session", idle = true,
+    run = function() M.new_session() end,
+  },
+  {
+    name = "rename", aliases = { "title" }, arg = "<new name>", desc = "Rename this session", idle = true,
+    run = rename_session,
+  },
+  {
+    name = "restart", desc = "Restart the agent",
+    run = function() M.restart_and_tell() end,
+  },
+  { name = "help", desc = "List commands and keys", idle = true, run = show_help },
+  {
+    name = "exit", aliases = { "quit" }, desc = "Close the pane",
+    run = function()
+      vim.cmd("stopinsert") -- or typing would go on in the code window
+      M.close()
+    end,
+  },
+}
+
+-- What the agent offers but the menu does not: these act on a running turn,
+-- and the pane sends nothing until the turn is over.
+local MID_TURN = { steer = true, queue = true }
+
+-- The name other tools use for an agent command.
+local ALSO = { compress = { "compact" } }
+
+--- Every command there is right now: the pane's own, then what the agent
+--- advertises. The pane's win a clash of names: the agent's own /model or
+--- /reset would change the session without the pane knowing.
+function commands()
+  local out = vim.list_extend({}, COMMANDS)
+  for _, c in ipairs(acp.available_commands() or {}) do
+    local name = c.name
+    if not MID_TURN[name] and not slash.find(COMMANDS, name) then
+      local hint = type(c.input) == "table" and c.input.hint
+      out[#out + 1] = {
+        name = name, aliases = ALSO[name], idle = true, agent = true,
+        desc = type(c.description) == "string" and c.description or "",
+        arg = type(hint) == "string" and hint ~= "" and ("[" .. hint .. "]") or nil,
+        run = function(arg) send_text(vim.trim("/" .. name .. " " .. arg)) end,
+      }
+    end
+  end
+  return out
+end
+
+--- Run what the menu picked. False refuses it, and its line stays in the box.
+local function run_command(command, arg, choice)
+  if command.idle and working() then return false end
+  if arg ~= "" and not (command.arg or command.agent) then
+    vim.notify(("hermes: /%s takes nothing after it"):format(command.name), vim.log.levels.WARN)
+    return false
+  end
+  return command.run(arg, choice)
 end
 
 --- Put a ready-made context block at the top of the input box and focus it:
@@ -1147,6 +1339,7 @@ function M.setup(cfg)
   acp.on_exit(function()
     S.pinned = nil
     S.loading = false
+    S.quiet = nil
     message_close(false)
     refresh_project()
     if S.busy then
@@ -1226,7 +1419,14 @@ function M.setup(cfg)
     vim.cmd("stopinsert")
     M.cancel()
   end, "Stop the agent")
-  map(S.input_buf, { "i", "n" }, "<Tab>", function() M.bounce() end, "Next pane")
+  map(S.input_buf, { "i", "n" }, "<Tab>", function()
+    if not slash.complete() then M.bounce() end
+  end, "Next pane")
+  slash.attach(S.input_buf, {
+    window = function() return S.input_win end,
+    commands = commands,
+    run = run_command,
+  })
   map(S.input_buf, "n", "<Esc>", function()
     if S.code_win and vim.api.nvim_win_is_valid(S.code_win) then
       pcall(vim.api.nvim_set_current_win, S.code_win)

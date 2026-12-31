@@ -143,9 +143,7 @@ function M.setup(cfg)
   end, { desc = "Pick a past chat session to open" })
 
   vim.api.nvim_create_user_command("HermesRestart", function()
-    local p = chat.restart()
-    vim.notify(("hermes: new chat — the next message starts in %s (%s)")
-      :format(p and p.name or "?", p and p.root or "?"), vim.log.levels.INFO)
+    chat.restart_and_tell()
   end, { desc = "Stop the agent; the next message starts a new chat in the current project" })
 end
 

@@ -26,6 +26,8 @@ Env:
                       session (an agent that echoes the user's turn back)
   FAKE_ACP_FAIL_NEW_FILE  flag file path: while it exists the next session/new
                       answers with an error and the file is removed
+  FAKE_ACP_COMMANDS=1 advertise slash commands right after the session/new and
+                      session/load replies, and answer "/title <name>"
 """
 import json
 import os
@@ -80,6 +82,18 @@ def update(session_id, payload):
           "params": {"sessionId": session_id, "update": payload}})
 
 
+def advertise_commands(session_id):
+    """What an agent sends straight after a session/new or session/load reply."""
+    if os.environ.get("FAKE_ACP_COMMANDS") != "1":
+        return
+    hints = {"model": "model name to switch to", "title": "new title",
+             "steer": "guidance", "queue": "prompt", "undo": "number of turns"}
+    names = ("help", "model", "status", "reset", "compress", "steer", "queue", "title", "undo")
+    update(session_id, {"sessionUpdate": "available_commands_update", "availableCommands": [
+        {"name": n, "description": "Agent " + n,
+         "input": {"hint": hints[n]} if n in hints else None} for n in names]})
+
+
 for raw in sys.stdin:
     raw = raw.strip()
     if not raw:
@@ -113,6 +127,7 @@ for raw in sys.stdin:
                 "sessionId": current_session_id,
                 "models": models(),
             }})
+            advertise_commands(current_session_id)
 
     elif method == "session/list":
         params = msg.get("params") or {}
@@ -162,6 +177,7 @@ for raw in sys.stdin:
                 "modes": {"currentModeId": "default"},
                 "configOptions": [],
             }})
+            advertise_commands(sid)
 
     elif method == "session/set_model":
         # optional argv[2]: one line per switch, so a test can assert it
@@ -172,7 +188,14 @@ for raw in sys.stdin:
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
 
     elif method == "session/prompt":
+        record_call("session/prompt", msg.get("params", {}))
         sid = current_session_id
+        sent = "".join(p.get("text", "") for p in (msg.get("params") or {}).get("prompt") or [])
+        if os.environ.get("FAKE_ACP_COMMANDS") == "1" and sent.startswith("/title "):
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "Title set: " + sent[7:]}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+            continue
         if os.environ.get("FAKE_ACP_STALE") == "1":
             # an update for a session this pane is not showing: must be ignored
             update("stale-session", {"sessionUpdate": "agent_message_chunk",
