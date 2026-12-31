@@ -27,7 +27,8 @@ Env:
   FAKE_ACP_FAIL_NEW_FILE  flag file path: while it exists the next session/new
                       answers with an error and the file is removed
   FAKE_ACP_COMMANDS=1 advertise slash commands right after the session/new and
-                      session/load replies, and answer "/title <name>"
+                      session/load replies, and answer "/title <name>"; the
+                      name "stall" is answered only once the next prompt arrives
 """
 import json
 import os
@@ -42,6 +43,7 @@ PAGE_SIZE = 50
 current_session_id = "test-session"
 session_count = 0
 prompt_count = 0
+stalled = None  # the id of a prompt left unanswered
 
 
 def send(obj):
@@ -191,6 +193,12 @@ for raw in sys.stdin:
         record_call("session/prompt", msg.get("params", {}))
         sid = current_session_id
         sent = "".join(p.get("text", "") for p in (msg.get("params") or {}).get("prompt") or [])
+        if stalled is not None:  # the late answer, while another turn runs
+            send({"jsonrpc": "2.0", "id": stalled, "result": {"stopReason": "cancelled"}})
+            stalled = None
+        if os.environ.get("FAKE_ACP_COMMANDS") == "1" and sent == "/title stall":
+            stalled = mid
+            continue
         if os.environ.get("FAKE_ACP_COMMANDS") == "1" and sent.startswith("/title "):
             update(sid, {"sessionUpdate": "agent_message_chunk",
                          "content": {"type": "text", "text": "Title set: " + sent[7:]}})
@@ -271,6 +279,9 @@ for raw in sys.stdin:
             update(sid, {"sessionUpdate": "agent_message_chunk",
                          "content": {"type": "text", "text": "ok"}})
         send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+
+    elif method == "session/cancel":
+        record_call("session/cancel", msg.get("params", {}))
 
     elif mid is not None:
         send({"jsonrpc": "2.0", "id": mid, "result": {}})

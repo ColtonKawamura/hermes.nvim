@@ -314,7 +314,26 @@ wait(idle)
 vim.wait(100)
 check("late: the menu stays closed", not slash.is_open())
 
--- 12. /help, /restart, /exit
+-- 12. a rename the agent does not answer: C-c frees the pane
+fill_box({ "" })
+before = transcript()
+type_line("/rename stall")
+slash.enter()
+wait(function() return prompts()[#prompts()] == "/title stall" end)
+check("stalled rename: counts as working", chat.state.busy)
+chat.cancel()
+check("stalled rename: C-c frees the pane", not chat.state.busy)
+wait(function() return #sent("session/cancel") == 1 end)
+same("stalled rename: the agent is told", #sent("session/cancel"), 1)
+same("stalled rename: the transcript is untouched", transcript(), before)
+local told = #notices
+fill_box({ "hello again" })
+chat.send()
+wait(function() return transcript():match("ok%s*$") ~= nil and idle() end)
+check("stalled rename: the next message is answered", transcript():match("hello again\n\n## Hermes\nok%s*$") ~= nil, transcript())
+same("stalled rename: its late answer is ignored", { unpack(notices, told + 1) }, {})
+
+-- 13. /help, /restart, /exit
 local turns = #prompts()
 type_line("/help")
 slash.enter()

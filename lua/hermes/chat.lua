@@ -735,9 +735,14 @@ function M.send()
 end
 
 function M.cancel()
-  if not S.busy or S.quiet then return end -- a rename is over before a stop could land
+  if not S.busy then return end
   acp.cancel()
   S.busy = false
+  if S.quiet then -- a rename: the transcript has nothing to close
+    S.quiet = nil
+    vim.notify("hermes: rename stopped", vim.log.levels.INFO)
+    return
+  end
   message_close(false)
   schedule_render(0)
 end
@@ -1060,13 +1065,15 @@ local function rename_session(title)
     vim.notify("hermes: this agent cannot rename a session", vim.log.levels.WARN)
     return false
   end
-  S.busy, S.quiet = true, {}
+  local answer = {}
+  S.busy, S.quiet = true, answer
   acp.request("session/prompt", {
     sessionId = acp.session_id,
     prompt = { { type = "text", text = ("/%s %s"):format(verb, title) } },
   }, function(_, err)
-    local said = vim.trim(table.concat(S.quiet or {}))
+    if S.quiet ~= answer then return end -- stopped meanwhile: another turn may be running
     S.busy, S.quiet = false, nil
+    local said = vim.trim(table.concat(answer))
     if err then
       vim.notify("hermes: could not rename the session: " .. tostring(err.message or err.code),
         vim.log.levels.ERROR)

@@ -177,7 +177,8 @@ agent's.
   out: they act on a running turn, and the pane sends nothing during one.
 - **`/rename`** has no ACP method, so it goes out as the agent's `/title` (or
   `/rename`). `S.quiet` collects the answer meanwhile, for a notice instead of a
-  turn.
+  turn. `<C-c>` stops it like a turn, and an answer that comes after that is
+  dropped: `S.quiet` is no longer the table that request was given.
 - **Keys are borrowed, not owned.** The menu's insert-mode keys are mapped when
   it opens; the buffer-local mappings they cover are kept (`maparg`) and put
   back (`mapset`) when it closes. `vim.b.completion = false`, which completion
