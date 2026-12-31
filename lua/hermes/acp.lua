@@ -267,7 +267,9 @@ function M.start(opts, on_ready, on_error)
     new_pending = false
     for id, cb in pairs(pending) do
       pending[id] = nil
-      pcall(cb, nil, { code = -32000, message = "agent exited (code " .. tostring(code) .. ")" })
+      defer(function()
+        cb(nil, { code = -32000, message = "agent exited (code " .. tostring(code) .. ")" })
+      end)
     end
     if exit_sink then
       local c, s = code, signal

@@ -195,7 +195,10 @@ agent's.
 1. **Every consumer callback runs on the main loop.** ACP I/O arrives in a
    libuv read callback — a *fast event context*, where `nvim_buf_*` and
    `nvim_win_*` are refused with `E5560`. `acp.lua` routes replies, updates and
-   server requests through `vim.schedule`.
+   server requests through `vim.schedule` — and the failure it gives every open
+   request when the agent exits: called straight from the exit callback, that
+   one was lost, and an agent that died or never started left no trace in the
+   pane.
 2. **The visible buffer is generated, never edited.** `src_buf` is the source of
    truth; `chat_buf` is rewritten from it on every render and left
    `nomodifiable`. Rendering is idempotent.

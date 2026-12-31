@@ -93,7 +93,11 @@ vim.fn.writefile({ vim.json.encode(stored) }, list_file)
 vim.env.FAKE_ACP_LIST_FILE = list_file
 
 local notices = {}
-vim.notify = function(msg) notices[#notices + 1] = msg end
+vim.notify = function(msg)
+  -- the real one echoes, which is refused there: the user would see nothing
+  assert(not vim.in_fast_event(), "vim.notify in a fast event context")
+  notices[#notices + 1] = msg
+end
 
 local chat = require("hermes.chat")
 local acp = require("hermes.acp")
@@ -333,7 +337,25 @@ wait(function() return transcript():match("ok%s*$") ~= nil and idle() end)
 check("stalled rename: the next message is answered", transcript():match("hello again\n\n## Hermes\nok%s*$") ~= nil, transcript())
 same("stalled rename: its late answer is ignored", { unpack(notices, told + 1) }, {})
 
--- 13. /help, /restart, /exit
+-- 13. an agent that dies, or does not start, says so
+type_line("/rename die")
+slash.enter()
+-- the pin is dropped by the last thing an exit runs
+wait(function() return acp.state == "exited" and #notices > told and not chat.state.pinned end)
+check("agent dies: the rename says so", notices[#notices]:find("agent exited (code 3)", 1, true) ~= nil, notices[#notices])
+fill_box({ "die" })
+chat.send()
+wait(function() return transcript():find("agent exited", 1, true) ~= nil end)
+check("agent dies: the transcript says so", transcript():find("**error:** agent exited (code 3)", 1, true) ~= nil, transcript())
+check("agent dies: the pane is free again", not chat.state.busy)
+acp.setup({ command = { "false" } })
+type_line("/model ")
+wait(function() return labels()[1] ~= "loading…" end)
+check("agent does not start: the menu says why", (labels()[1] or ""):find("agent exited (code 1)", 1, true) ~= nil,
+  vim.inspect(labels()))
+slash.close()
+
+-- 14. /help, /restart, /exit
 local turns = #prompts()
 type_line("/help")
 slash.enter()

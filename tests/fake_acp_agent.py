@@ -28,7 +28,8 @@ Env:
                       answers with an error and the file is removed
   FAKE_ACP_COMMANDS=1 advertise slash commands right after the session/new and
                       session/load replies, and answer "/title <name>"; the
-                      name "stall" is answered only once the next prompt arrives
+                      name "stall" is answered only once the next prompt arrives,
+                      and "die" (as a name or a whole prompt) ends the process
 """
 import json
 import os
@@ -196,6 +197,8 @@ for raw in sys.stdin:
         if stalled is not None:  # the late answer, while another turn runs
             send({"jsonrpc": "2.0", "id": stalled, "result": {"stopReason": "cancelled"}})
             stalled = None
+        if os.environ.get("FAKE_ACP_COMMANDS") == "1" and sent in ("die", "/title die"):
+            sys.exit(3)
         if os.environ.get("FAKE_ACP_COMMANDS") == "1" and sent == "/title stall":
             stalled = mid
             continue
